@@ -1,0 +1,52 @@
+mapping:
+  - target: reg
+    type: datatype
+    keep:
+      - A
+    bypass:
+      - B
+      - Z
+  - target: inter_PE_spatial
+    type: datatype
+    keep:
+      []
+    bypass:
+      - A
+      - B
+      - Z
+  - target: shared_glb
+    type: datatype
+    keep:
+      - B
+      - Z
+    bypass:
+      - A
+  - target: DRAM
+    type: datatype
+    keep:
+      - A
+      - B
+      - Z
+    bypass:
+      []
+  - target: reg
+    type: temporal
+    factors: M1 N64 K4
+    permutation: NKM
+  - target: inter_PE_spatial
+    type: spatial
+    factors: M1 N1 K32
+    permutation: KMN
+    split: 0
+  - target: inter_PE_spatial
+    type: temporal
+    factors: M1 N1 K1
+    permutation: MNK
+  - target: shared_glb
+    type: temporal
+    factors: M1 N2 K1
+    permutation: NMK
+  - target: DRAM
+    type: temporal
+    factors: M1 N4 K1
+    permutation: NMK

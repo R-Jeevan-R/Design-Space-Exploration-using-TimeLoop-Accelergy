@@ -1,0 +1,19 @@
+variables:
+  version: 0.4
+  technology: "45nm"
+  global_cycle_seconds: 1e-9
+  DATAWIDTH: 16          # FP16
+
+  # ── Baseline PE array ──────────────────────────────────
+  # Sweep overrides these by generating arch YAML directly.
+  # Keep these in sync with systolic_array.yaml defaults.
+  ARRAY_X: 16
+  ARRAY_Y: 16
+
+  # ── LLaMA-3-8B GQA parameters (for documentation / scripts) ──
+  # Hq  = 32   # number of Q heads
+  # Hkv = 8    # number of KV heads (GQA ratio = 4)
+  # head_dim   = 128
+  # seq_len    = 512  (prefill and KV-cache depth)
+  # num_layers = 32   (for whole-model scaling)
+  # num_decode = 512  (decode steps to amortise)

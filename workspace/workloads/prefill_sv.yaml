@@ -1,0 +1,34 @@
+# Prefill Phase – Score×V GEMM
+# LLaMA-3-8B GQA, one KV group (4 Q heads sharing 1 KV head)
+#
+# Operation:  S (M, K) × V (K, N) → Output (M, N)
+#   M = seq_len      = 512   (prefill tokens)
+#   N = head_dim     = 128   (output channel = head dimension)
+#   K = kv_seq_len   = 512   (reduction over attention weights × V rows)
+#
+# Note: K (inner dim = 512) is larger than for QK (K=128).
+# This makes SV more memory-heavy per output element.
+
+problem:
+  version: 0.4
+  shape:
+    name: "GQA_Prefill_SV"
+    dimensions: [M, N, K]
+    data_spaces:
+      - name: A          # Attention-score matrix  S[M][K]
+        projection:
+          - [[M]]
+          - [[K]]
+      - name: B          # Value matrix  V[K][N]
+        projection:
+          - [[K]]
+          - [[N]]
+      - name: Z          # Context output  O[M][N]
+        projection:
+          - [[M]]
+          - [[N]]
+        read_write: True
+  instance:
+    M: 512    # prefill sequence length
+    N: 128    # head dimension (output width)
+    K: 512    # KV sequence length (reduction dimension)

@@ -1,0 +1,24 @@
+ART_summary:
+    version: '0.4'
+    table_summary:
+      - name: system_top_level.DRAM[1..1]
+        area: 0.0
+        primitive_estimations: CactiDRAM
+      - name: system_top_level.shared_glb[1..1]
+        area: 207737.0
+        primitive_estimations: CactiSRAM
+      - name: system_top_level.inter_PE_spatial[1..1]
+        area: 1.0
+        primitive_estimations: dummy
+      - name: system_top_level.reg[1..256]
+        area: 3599.3
+        primitive_estimations:
+          - name: storage
+            estimator: CactiSRAM
+      - name: system_top_level.mac[1..256]
+        area: 6002.91
+        primitive_estimations:
+          - name: adder
+            estimator: Library
+          - name: multiplier
+            estimator: Library

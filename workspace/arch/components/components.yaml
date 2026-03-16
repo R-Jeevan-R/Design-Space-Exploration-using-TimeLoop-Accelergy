@@ -1,0 +1,54 @@
+components:
+  version: 0.4
+  classes:
+
+    # ── Integer multiply-accumulate ──────────────────────
+    - name: intmac
+      attributes:
+        multiplier_width: "must_specify"
+        adder_width:       "must_specify"
+
+      subcomponents:
+        - name: adder
+          class: aladdin_adder
+          attributes: {width: adder_width}
+        - name: multiplier
+          class: aladdin_multiplier
+          attributes: {width: multiplier_width}
+
+      actions:
+        - name: compute
+          subcomponents:
+            - {name: adder,      actions: [{name: add}]}
+            - {name: multiplier, actions: [{name: multiply}]}
+
+    # ── Per-PE register file ─────────────────────────────
+    # Thin wrapper that delegates to SRAM so Accelergy
+    # produces proper area / energy estimates via CACTI.
+    - name: register_file
+      attributes:
+        depth:     "must_specify"
+        width:     "must_specify"
+        datawidth: "must_specify"
+
+      subcomponents:
+        - name: storage
+          class: SRAM
+          attributes:
+            depth:     depth
+            width:     width
+            datawidth: datawidth
+
+      actions:
+        - name: read
+          subcomponents:
+            - {name: storage, actions: [{name: read}]}
+        - name: write
+          subcomponents:
+            - {name: storage, actions: [{name: write}]}
+        - name: update
+          subcomponents:
+            - {name: storage, actions: [{name: write}]}
+        - name: leak
+          subcomponents:
+            - {name: storage, actions: [{name: leak}]}

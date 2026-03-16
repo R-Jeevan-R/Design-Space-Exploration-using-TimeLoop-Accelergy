@@ -1,0 +1,59 @@
+architecture:
+    version: 0.4
+    nodes:
+        - !Container
+            name: system
+
+        - !Component
+            name: DRAM
+            class: DRAM
+            attributes:
+                type: "LPDDR4"
+                width: 64
+                datawidth: DATAWIDTH
+                depth: 1073741824
+
+        - !Container
+            name: chip
+            attributes:
+                technology: "45nm"
+
+        - !Component
+            name: shared_glb
+            class: SRAM
+            attributes:
+                depth: 16384
+                width: 64
+                datawidth: DATAWIDTH
+            constraints:
+                dataspace:
+                    keep: [A, B]
+                    bypass: [Z]
+
+        - !Container
+            name: PE
+            spatial: {meshX: 32, meshY: 8}
+            constraints:
+                spatial:
+                    permutation: [M, N, K]
+                    split: 1
+
+        - !Component
+            name: reg
+            class: SRAM
+            subclass: register_file
+            attributes:
+                depth: 64
+                width: 64
+                datawidth: DATAWIDTH
+            constraints:
+                dataspace:
+                    keep: [Z]
+                    bypass: [A, B]
+
+        - !Component
+            name: mac
+            class: intmac
+            attributes:
+                multiplier_width: DATAWIDTH
+                adder_width: DATAWIDTH * 2

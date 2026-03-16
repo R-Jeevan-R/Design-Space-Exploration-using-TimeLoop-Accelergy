@@ -1,0 +1,11 @@
+# Top-level specification for GQA baseline experiment
+# Used by: pytimeloop.timeloopfe.v4.Specification.from_yaml_files()
+{{add_to_path(cwd() ~ '/arch')}}
+{{add_to_path(cwd() ~ '/arch/components')}}
+{{add_to_path(cwd() ~ '/workloads')}}
+
+architecture: {{include('systolic_array_baseline.yaml', 'architecture')}}
+components:   {{include('components.yaml', 'components')}}
+variables:    {{include('variables.yaml', 'variables')}}
+mapper:       {{include('mapper.yaml', 'mapper')}}
+problem:      {{include(problem|default('gqa_qk.yaml'), 'problem')}}

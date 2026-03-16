@@ -1,0 +1,22 @@
+#error Tenssella does not support bypass.
+t3
+M 4 N 4 K 1 
+MN
+#error Tenssella does not support bypass.
+#error Tenssella does not support bypass.
+#error Tenssella does not support bypass.
+t2
+M 4 N 2 K 8 
+NMK
+#error Tenssella does not support bypass.
+#error Tenssella does not support bypass.
+t1
+M 1 N 1 K 1 
+K
+s1
+M 8 N 1 K 8 
+MK
+2
+t0
+M 4 N 64 K 2 
+MNK

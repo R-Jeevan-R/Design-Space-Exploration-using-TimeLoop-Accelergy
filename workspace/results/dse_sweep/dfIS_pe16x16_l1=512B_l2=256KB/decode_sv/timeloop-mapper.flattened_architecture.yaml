@@ -1,0 +1,155 @@
+architecture:
+    version: '0.4'
+    local:
+      - name: system_top_level.DRAM[1..1]
+        class: DRAM
+        attributes:
+            type: "LPDDR4"
+            width: 64
+            datawidth: 16
+            depth: 1073741824
+            has_power_gating: false
+            n_banks: 2
+            cluster_size: 1
+            reduction_supported: true
+            multiple_buffering: 1
+            min_utilization: 0
+            allow_overbooking: false
+            meshX: 1
+            meshY: 1
+            power_gated_at: null
+            version: '0.4'
+            technology: "45nm"
+            global_cycle_seconds: 1e-09
+            DATAWIDTH: 16
+            ARRAY_X: 16
+            ARRAY_Y: 16
+            action_latency_cycles: 1
+            cycle_seconds: 1e-09
+            n_instances: 1
+        required_actions:
+          - leak
+          - write
+          - read
+          - update
+        enabled: true
+        area_scale: 1.0
+        energy_scale: 1.0
+      - name: system_top_level.shared_glb[1..1]
+        class: SRAM
+        attributes:
+            depth: 32768
+            width: 64
+            datawidth: 16
+            has_power_gating: false
+            n_banks: 2
+            cluster_size: 1
+            reduction_supported: true
+            multiple_buffering: 1
+            min_utilization: 0
+            allow_overbooking: false
+            meshX: 1
+            meshY: 1
+            power_gated_at: null
+            technology: "45nm"
+            version: '0.4'
+            global_cycle_seconds: 1e-09
+            DATAWIDTH: 16
+            ARRAY_X: 16
+            ARRAY_Y: 16
+            action_latency_cycles: 1
+            cycle_seconds: 1e-09
+            n_instances: 1
+        required_actions:
+          - leak
+          - write
+          - read
+          - update
+        enabled: true
+        area_scale: 1.0
+        energy_scale: 1.0
+      - name: system_top_level.inter_PE_spatial[1..1]
+        class: dummy_storage
+        attributes:
+            width: 1
+            depth: 1
+            datawidth: 1
+            technology: -1
+            has_power_gating: false
+            n_banks: 2
+            cluster_size: 1
+            reduction_supported: true
+            multiple_buffering: 1
+            min_utilization: 0
+            allow_overbooking: false
+            meshX: 1
+            meshY: 1
+            power_gated_at: null
+            version: '0.4'
+            global_cycle_seconds: 1e-09
+            DATAWIDTH: 16
+            ARRAY_X: 16
+            ARRAY_Y: 16
+            action_latency_cycles: 1
+            cycle_seconds: 1e-09
+            n_instances: 1
+        enabled: true
+        area_scale: 1.0
+        energy_scale: 1.0
+      - name: system_top_level.reg[1..256]
+        class: SRAM
+        subclass: register_file
+        attributes:
+            depth: 64
+            width: 64
+            datawidth: 16
+            has_power_gating: false
+            n_banks: 2
+            cluster_size: 1
+            reduction_supported: true
+            multiple_buffering: 1
+            min_utilization: 0
+            allow_overbooking: false
+            meshX: 16
+            meshY: 16
+            power_gated_at: null
+            technology: "45nm"
+            version: '0.4'
+            global_cycle_seconds: 1e-09
+            DATAWIDTH: 16
+            ARRAY_X: 16
+            ARRAY_Y: 16
+            action_latency_cycles: 1
+            cycle_seconds: 1e-09
+            n_instances: 1
+        required_actions:
+          - leak
+          - write
+          - read
+          - update
+        enabled: true
+        area_scale: 1.0
+        energy_scale: 1.0
+      - name: system_top_level.mac[1..256]
+        class: intmac
+        attributes:
+            multiplier_width: 16
+            adder_width: 32
+            has_power_gating: false
+            meshX: 16
+            meshY: 16
+            power_gated_at: null
+            technology: "45nm"
+            version: '0.4'
+            global_cycle_seconds: 1e-09
+            DATAWIDTH: 16
+            ARRAY_X: 16
+            ARRAY_Y: 16
+            action_latency_cycles: 1
+            cycle_seconds: 1e-09
+            n_instances: 1
+        required_actions:
+          - compute
+        enabled: true
+        area_scale: 1.0
+        energy_scale: 1.0

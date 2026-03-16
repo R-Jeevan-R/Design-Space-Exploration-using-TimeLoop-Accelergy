@@ -1,0 +1,9 @@
+# Timeloop v4 mapspace placeholder for WS experiments.
+#
+# NOTE: In pytimeloop v4 FE, Mapspace supports only:
+#   - version
+#   - template (string)
+# It does not accept explicit constraint lists at this level.
+mapspace:
+  version: 0.4
+  template: ruby

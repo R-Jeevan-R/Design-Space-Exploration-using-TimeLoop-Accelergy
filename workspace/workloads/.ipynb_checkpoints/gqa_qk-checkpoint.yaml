@@ -1,0 +1,43 @@
+# ============================================================
+# GQA Q × K^T Workload — LLaMA-3-8B
+# ============================================================
+# Grouped-Query Attention: 32 Q heads, 8 KV heads
+# Each Q head has d_k=128. Group ratio = 4.
+#
+# Q×K^T GEMM per group:
+#   Q shape:  [group_q_heads, seq_len, d_k] = [4, S, 128]
+#   K shape:  [1, d_k, seq_len]             = [1, 128, S]
+#   Output:   [4, S, S]  (attention scores)
+#
+# We model one group's GEMM as a single Timeloop problem.
+# Total groups = 8 (run all groups = 8× this workload).
+# ============================================================
+
+problem:
+  version: 0.4
+  shape:
+    name: "GQA_QK"
+    dimensions: [M, N, K]
+    data-spaces:
+      - name: Q       # Query matrix (input)
+        projection:
+          - [[M]]
+          - [[K]]
+      - name: K_T     # Key matrix transposed (input)
+        projection:
+          - [[K]]
+          - [[N]]
+      - name: Scores  # Attention scores (output)
+        projection:
+          - [[M]]
+          - [[N]]
+        read-write: true
+
+  instance:
+    # For seq_len=1024, one GQA group:
+    #   M = group_q_heads × seq_len = 4 × 1024 = 4096
+    #   N = seq_len = 1024
+    #   K = d_k = 128
+    M: 4096
+    N: 1024
+    K: 128

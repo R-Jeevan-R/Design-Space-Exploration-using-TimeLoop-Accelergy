@@ -1,0 +1,284 @@
+2026-03-14 16:32:43 INFO            _                _                      
+2026-03-14 16:32:43 INFO           / \   ___ ___ ___| | ___ _ __ __ _ _   _ 
+2026-03-14 16:32:43 INFO          / _ \ / __/ __/ _ \ |/ _ \ '__/ _` | | | |
+2026-03-14 16:32:43 INFO         / ___ \ (_| (_|  __/ |  __/ | | (_| | |_| |
+2026-03-14 16:32:43 INFO        /_/   \_\___\___\___|_|\___|_|  \__, |\__, |
+2026-03-14 16:32:43 INFO                                        |___/ |___/ 
+2026-03-14 16:32:43 INFO        generating outputs according to the following specified output flags... 
+2026-03-14 16:32:43 INFO         Please use the -f flag to update the preference (default to all output files)
+2026-03-14 16:32:43 INFO        {'ERT': 1, 'ERT_summary': 1, 'ART': 1, 'ART_summary': 1, 'energy_estimation': 1, 'flattened_arch': 1}
+2026-03-14 16:32:43 INFO        Located config file at /root/.config/accelergy/accelergy_config.yaml.
+2026-03-14 16:32:43 INFO        config file located:
+2026-03-14 16:32:43 INFO        /root/.config/accelergy/accelergy_config.yaml
+2026-03-14 16:32:43 INFO        Parsing file /home/workspace/results/dse_sweep/dfIS_pe8x8_l1=512B_l2=64KB/prefill_sv/parsed-processed-input.yaml for architecture info
+2026-03-14 16:32:43 INFO        Parsing file /home/workspace/results/dse_sweep/dfIS_pe8x8_l1=512B_l2=64KB/prefill_sv/parsed-processed-input.yaml for compound_components info
+2026-03-14 16:32:43 INFO        Adding required action "leak" to class DRAM
+2026-03-14 16:32:43 INFO        Adding required action "write" to class DRAM
+2026-03-14 16:32:43 INFO        Adding required action "read" to class DRAM
+2026-03-14 16:32:43 INFO        Adding required action "update" to class DRAM
+2026-03-14 16:32:43 INFO        Adding required action "leak" to class SRAM
+2026-03-14 16:32:43 INFO        Adding required action "write" to class SRAM
+2026-03-14 16:32:43 INFO        Adding required action "read" to class SRAM
+2026-03-14 16:32:43 INFO        Adding required action "update" to class SRAM
+2026-03-14 16:32:43 INFO        Estimator plug-in identified by: /usr/local/share/accelergy/estimation_plug_ins/accelergy-library-plugin/library.estimator.yaml
+2026-03-14 16:32:43 INFO        Estimator plug-in identified by: /usr/local/share/accelergy/estimation_plug_ins/accelergy-aladdin-plug-in/aladdin.estimator.yaml
+2026-03-14 16:32:43 INFO        Estimator plug-in identified by: /usr/local/share/accelergy/estimation_plug_ins/accelergy-neurosim-plugin/neurosim.estimator.yaml
+2026-03-14 16:32:44 INFO        Estimator plug-in identified by: /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti.estimator.yaml
+2026-03-14 16:32:44 INFO        Estimator plug-in identified by: /usr/local/share/accelergy/estimation_plug_ins/accelergy-adc-plug-in/adc.estimator.yaml
+2026-03-14 16:32:44 INFO        Estimator plug-in identified by: /usr/local/share/accelergy/estimation_plug_ins/accelergy-table-based-plug-ins/table.estimator.yaml
+2026-03-14 16:32:44 INFO        Estimator plug-in identified by: /usr/local/share/accelergy/estimation_plug_ins/dummy_tables/dummy.estimator.yaml
+2026-03-14 16:32:44 INFO        Loading Python plug-in: /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_wrapper.py. Errors below are likely due to plug-in, not Accelergy.
+2026-03-14 16:32:44 INFO        Getting all estimators in module <module 'python_plug_in0' from '/usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_wrapper.py'>
+2026-03-14 16:32:44 INFO        Added estimator CactiCache that estimates cache with actions idle, read, read_access, update, update_access, write, write_access, leak
+2026-03-14 16:32:44 INFO        Added estimator CactiDRAM that estimates ['DRAM', 'dram'] with actions idle, read, update, write, leak
+2026-03-14 16:32:44 INFO        Added estimator CactiSRAM that estimates ['SRAM', 'sram'] with actions idle, read, update, write, leak
+2026-03-14 16:32:44 INFO        Done loading Python plug-ins.
+2026-03-14 16:32:44 INFO        Found estimator plug-in: Library (<LibraryEstimator.LibraryEstimator object at 0xffffa56c2a10>)
+2026-03-14 16:32:44 INFO        Found estimator plug-in: Aladdin_table (<AladdinTable.AladdinTable object at 0xffffa5851c30>)
+2026-03-14 16:32:44 INFO        Found estimator plug-in: Neurosim Plug-In (<NeuroWrapper.NeuroWrapper object at 0xffffa56c30a0>)
+2026-03-14 16:32:44 INFO        Found estimator plug-in: ADC Plug-In (<ADCEstimator.ADCEstimator object at 0xffffa56c1300>)
+2026-03-14 16:32:44 INFO        Found estimator plug-in: DEPRECATED table-based-plug-ins. Use the Library plug-in instead. (<SetsOfTables.SetsOfTables object at 0xffffa56c0a00>)
+2026-03-14 16:32:44 INFO        Found estimator plug-in: dummy (<DummyTable.DummyTable object at 0xffffa53e3e80>)
+2026-03-14 16:32:44 INFO        Found estimator plug-in: CactiCache (<accelergy.plug_in_interface.estimator_wrapper.EstimatorWrapper object at 0xffffa53e3a90>)
+2026-03-14 16:32:44 INFO        Found estimator plug-in: CactiDRAM (<accelergy.plug_in_interface.estimator_wrapper.EstimatorWrapper object at 0xffffa53e3be0>)
+2026-03-14 16:32:44 INFO        Found estimator plug-in: CactiSRAM (<accelergy.plug_in_interface.estimator_wrapper.EstimatorWrapper object at 0xffffa53e3280>)
+2026-03-14 16:32:44 INFO        Calculated storage."depth" as "depth" = 64.
+2026-03-14 16:32:44 INFO        Calculated storage."width" as "width" = 64.
+2026-03-14 16:32:44 INFO        Calculated storage."datawidth" as "datawidth" = 16.
+2026-03-14 16:32:44 INFO        Calculated adder."width" as "adder_width" = 32.
+2026-03-14 16:32:44 INFO        Calculated multiplier."width" as "multiplier_width" = 16.
+2026-03-14 16:32:44 INFO        
+2026-03-14 16:32:44 INFO        ENERGY ESTIMATION for DRAM(type=LPDDR4, width=64, datawidth=16, depth=1073741824, has_power_gating=False, n_banks=2, cluster_size=1, reduction_supported=True, multiple_buffering=1, min_utilization=0, allow_overbooking=False, meshX=1, meshY=1, version=0.4, technology=45nm, global_cycle_seconds=1e-09, DATAWIDTH=16, ARRAY_X=16, ARRAY_Y=16, action_latency_cycles=1, cycle_seconds=1e-09, n_instances=1).leak(global_cycle_seconds=1e-09, action_latency_cycles=1)
+2026-03-14 16:32:44 INFO        CactiDRAM estimated 0 with accuracy 80%. Messages:
+2026-03-14 16:32:44 INFO        | Unused arguments (datawidth, depth, has_power_gating, n_banks, cluster_size, reduction_supported, multiple_buffering, min_utilization, allow_overbooking, meshX, meshY, version, technology, global_cycle_seconds, DATAWIDTH, ARRAY_X, ARRAY_Y, action_latency_cycles, cycle_seconds, n_instances) provided for ['DRAM', 'dram'].__init__. Arguments used: (type, width)
+2026-03-14 16:32:44 INFO        | Unused arguments (action_latency_cycles) provided for ['DRAM', 'dram'].leak. Arguments used: (global_cycle_seconds)
+2026-03-14 16:32:44 INFO        | Multiplying by n_instances 1
+2026-03-14 16:32:44 INFO        
+2026-03-14 16:32:44 INFO        ENERGY ESTIMATION for DRAM(type=LPDDR4, width=64, datawidth=16, depth=1073741824, has_power_gating=False, n_banks=2, cluster_size=1, reduction_supported=True, multiple_buffering=1, min_utilization=0, allow_overbooking=False, meshX=1, meshY=1, version=0.4, technology=45nm, global_cycle_seconds=1e-09, DATAWIDTH=16, ARRAY_X=16, ARRAY_Y=16, action_latency_cycles=1, cycle_seconds=1e-09, n_instances=1).write(global_cycle_seconds=1e-09, action_latency_cycles=1)
+2026-03-14 16:32:44 INFO        CactiDRAM estimated 5.12e-10 with accuracy 80%. Messages:
+2026-03-14 16:32:44 INFO        | Unused arguments (datawidth, depth, has_power_gating, n_banks, cluster_size, reduction_supported, multiple_buffering, min_utilization, allow_overbooking, meshX, meshY, version, technology, global_cycle_seconds, DATAWIDTH, ARRAY_X, ARRAY_Y, action_latency_cycles, cycle_seconds, n_instances) provided for ['DRAM', 'dram'].__init__. Arguments used: (type, width)
+2026-03-14 16:32:44 INFO        | Unused arguments (global_cycle_seconds, action_latency_cycles) provided for ['DRAM', 'dram'].write. Arguments used: ()
+2026-03-14 16:32:44 INFO        
+2026-03-14 16:32:44 INFO        ENERGY ESTIMATION for DRAM(type=LPDDR4, width=64, datawidth=16, depth=1073741824, has_power_gating=False, n_banks=2, cluster_size=1, reduction_supported=True, multiple_buffering=1, min_utilization=0, allow_overbooking=False, meshX=1, meshY=1, version=0.4, technology=45nm, global_cycle_seconds=1e-09, DATAWIDTH=16, ARRAY_X=16, ARRAY_Y=16, action_latency_cycles=1, cycle_seconds=1e-09, n_instances=1).read(global_cycle_seconds=1e-09, action_latency_cycles=1)
+2026-03-14 16:32:44 INFO        CactiDRAM estimated 5.12e-10 with accuracy 80%. Messages:
+2026-03-14 16:32:44 INFO        | Unused arguments (datawidth, depth, has_power_gating, n_banks, cluster_size, reduction_supported, multiple_buffering, min_utilization, allow_overbooking, meshX, meshY, version, technology, global_cycle_seconds, DATAWIDTH, ARRAY_X, ARRAY_Y, action_latency_cycles, cycle_seconds, n_instances) provided for ['DRAM', 'dram'].__init__. Arguments used: (type, width)
+2026-03-14 16:32:44 INFO        | Unused arguments (global_cycle_seconds, action_latency_cycles) provided for ['DRAM', 'dram'].read. Arguments used: ()
+2026-03-14 16:32:44 INFO        
+2026-03-14 16:32:44 INFO        ENERGY ESTIMATION for DRAM(type=LPDDR4, width=64, datawidth=16, depth=1073741824, has_power_gating=False, n_banks=2, cluster_size=1, reduction_supported=True, multiple_buffering=1, min_utilization=0, allow_overbooking=False, meshX=1, meshY=1, version=0.4, technology=45nm, global_cycle_seconds=1e-09, DATAWIDTH=16, ARRAY_X=16, ARRAY_Y=16, action_latency_cycles=1, cycle_seconds=1e-09, n_instances=1).update(global_cycle_seconds=1e-09, action_latency_cycles=1)
+2026-03-14 16:32:44 INFO        CactiDRAM estimated 5.12e-10 with accuracy 80%. Messages:
+2026-03-14 16:32:44 INFO        | Unused arguments (datawidth, depth, has_power_gating, n_banks, cluster_size, reduction_supported, multiple_buffering, min_utilization, allow_overbooking, meshX, meshY, version, technology, global_cycle_seconds, DATAWIDTH, ARRAY_X, ARRAY_Y, action_latency_cycles, cycle_seconds, n_instances) provided for ['DRAM', 'dram'].__init__. Arguments used: (type, width)
+2026-03-14 16:32:44 INFO        | Unused arguments (global_cycle_seconds, action_latency_cycles) provided for ['DRAM', 'dram'].update. Arguments used: ()
+2026-03-14 16:32:44 INFO        
+2026-03-14 16:32:44 INFO        ENERGY ESTIMATION for SRAM(depth=8192, width=64, datawidth=16, has_power_gating=False, n_banks=2, cluster_size=1, reduction_supported=True, multiple_buffering=1, min_utilization=0, allow_overbooking=False, meshX=1, meshY=1, technology=45nm, version=0.4, global_cycle_seconds=1e-09, DATAWIDTH=16, ARRAY_X=16, ARRAY_Y=16, action_latency_cycles=1, cycle_seconds=1e-09, n_instances=1).leak(global_cycle_seconds=1e-09, action_latency_cycles=1)
+2026-03-14 16:32:46 INFO        CactiSRAM estimated 1.6752360000000003e-15 with accuracy 80%. Messages:
+2026-03-14 16:32:46 INFO        | Unused arguments (datawidth, has_power_gating, cluster_size, reduction_supported, multiple_buffering, min_utilization, allow_overbooking, meshX, meshY, version, global_cycle_seconds, DATAWIDTH, ARRAY_X, ARRAY_Y, action_latency_cycles, cycle_seconds, n_instances) provided for ['SRAM', 'sram'].__init__. Arguments used: (depth, width, n_banks, technology)
+2026-03-14 16:32:46 INFO        | Unused arguments (action_latency_cycles) provided for ['SRAM', 'sram'].leak. Arguments used: (global_cycle_seconds)
+2026-03-14 16:32:46 INFO        | Calling CACTI with cache_size=65536 n_rw_ports=1 block_size=8 tech_node_um=0.045 n_banks=2 tag_size=0 associativity=1
+2026-03-14 16:32:46 INFO        | Calling CACTI with input path /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_inputs_outputs/tmp1op5ubmv
+2026-03-14 16:32:46 INFO        | CACTI output will be written to /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_inputs_outputs/tmpkf9fevif
+2026-03-14 16:32:46 INFO        | CACTI executable not found at /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti/cacti
+2026-03-14 16:32:46 INFO        | Calling: cd /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in ; ./cacti -infile /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_inputs_outputs/tmp1op5ubmv >> /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_inputs_outputs/tmpkf9fevif 2>&1
+2026-03-14 16:32:46 INFO        | Cache bandwidth: 16.0 bytes/cycle
+2026-03-14 16:32:46 INFO        | Cache bandwidth: 77531118446.95479 bits/second
+2026-03-14 16:32:46 INFO        | Global cycle time 1e-09 is less than the cache's random cycle time 1.65095e-09
+2026-03-14 16:32:46 INFO        | Multiplying by n_instances 1
+2026-03-14 16:32:46 INFO        
+2026-03-14 16:32:46 INFO        ENERGY ESTIMATION for SRAM(depth=8192, width=64, datawidth=16, has_power_gating=False, n_banks=2, cluster_size=1, reduction_supported=True, multiple_buffering=1, min_utilization=0, allow_overbooking=False, meshX=1, meshY=1, technology=45nm, version=0.4, global_cycle_seconds=1e-09, DATAWIDTH=16, ARRAY_X=16, ARRAY_Y=16, action_latency_cycles=1, cycle_seconds=1e-09, n_instances=1).write(global_cycle_seconds=1e-09, action_latency_cycles=1)
+2026-03-14 16:32:48 INFO        CactiSRAM estimated 1.9048e-11 with accuracy 80%. Messages:
+2026-03-14 16:32:48 INFO        | Unused arguments (datawidth, has_power_gating, cluster_size, reduction_supported, multiple_buffering, min_utilization, allow_overbooking, meshX, meshY, version, global_cycle_seconds, DATAWIDTH, ARRAY_X, ARRAY_Y, action_latency_cycles, cycle_seconds, n_instances) provided for ['SRAM', 'sram'].__init__. Arguments used: (depth, width, n_banks, technology)
+2026-03-14 16:32:48 INFO        | Unused arguments (global_cycle_seconds, action_latency_cycles) provided for ['SRAM', 'sram'].write. Arguments used: ()
+2026-03-14 16:32:48 INFO        | Calling CACTI with cache_size=65536 n_rw_ports=1 block_size=8 tech_node_um=0.045 n_banks=2 tag_size=0 associativity=1
+2026-03-14 16:32:48 INFO        | Calling CACTI with input path /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_inputs_outputs/tmpf8jc3jcr
+2026-03-14 16:32:48 INFO        | CACTI output will be written to /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_inputs_outputs/tmphzlhp0mi
+2026-03-14 16:32:48 INFO        | CACTI executable not found at /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti/cacti
+2026-03-14 16:32:48 INFO        | Calling: cd /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in ; ./cacti -infile /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_inputs_outputs/tmpf8jc3jcr >> /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_inputs_outputs/tmphzlhp0mi 2>&1
+2026-03-14 16:32:48 INFO        | Cache bandwidth: 16.0 bytes/cycle
+2026-03-14 16:32:48 INFO        | Cache bandwidth: 77531118446.95479 bits/second
+2026-03-14 16:32:48 INFO        
+2026-03-14 16:32:48 INFO        ENERGY ESTIMATION for SRAM(depth=8192, width=64, datawidth=16, has_power_gating=False, n_banks=2, cluster_size=1, reduction_supported=True, multiple_buffering=1, min_utilization=0, allow_overbooking=False, meshX=1, meshY=1, technology=45nm, version=0.4, global_cycle_seconds=1e-09, DATAWIDTH=16, ARRAY_X=16, ARRAY_Y=16, action_latency_cycles=1, cycle_seconds=1e-09, n_instances=1).read(global_cycle_seconds=1e-09, action_latency_cycles=1)
+2026-03-14 16:32:49 INFO        CactiSRAM estimated 2.5268900000000002e-11 with accuracy 80%. Messages:
+2026-03-14 16:32:49 INFO        | Unused arguments (datawidth, has_power_gating, cluster_size, reduction_supported, multiple_buffering, min_utilization, allow_overbooking, meshX, meshY, version, global_cycle_seconds, DATAWIDTH, ARRAY_X, ARRAY_Y, action_latency_cycles, cycle_seconds, n_instances) provided for ['SRAM', 'sram'].__init__. Arguments used: (depth, width, n_banks, technology)
+2026-03-14 16:32:49 INFO        | Unused arguments (global_cycle_seconds, action_latency_cycles) provided for ['SRAM', 'sram'].read. Arguments used: ()
+2026-03-14 16:32:49 INFO        | Calling CACTI with cache_size=65536 n_rw_ports=1 block_size=8 tech_node_um=0.045 n_banks=2 tag_size=0 associativity=1
+2026-03-14 16:32:49 INFO        | Calling CACTI with input path /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_inputs_outputs/tmpk00ytq4c
+2026-03-14 16:32:49 INFO        | CACTI output will be written to /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_inputs_outputs/tmp59nlah_h
+2026-03-14 16:32:49 INFO        | CACTI executable not found at /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti/cacti
+2026-03-14 16:32:49 INFO        | Calling: cd /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in ; ./cacti -infile /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_inputs_outputs/tmpk00ytq4c >> /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_inputs_outputs/tmp59nlah_h 2>&1
+2026-03-14 16:32:49 INFO        | Cache bandwidth: 16.0 bytes/cycle
+2026-03-14 16:32:49 INFO        | Cache bandwidth: 77531118446.95479 bits/second
+2026-03-14 16:32:49 INFO        
+2026-03-14 16:32:49 INFO        ENERGY ESTIMATION for SRAM(depth=8192, width=64, datawidth=16, has_power_gating=False, n_banks=2, cluster_size=1, reduction_supported=True, multiple_buffering=1, min_utilization=0, allow_overbooking=False, meshX=1, meshY=1, technology=45nm, version=0.4, global_cycle_seconds=1e-09, DATAWIDTH=16, ARRAY_X=16, ARRAY_Y=16, action_latency_cycles=1, cycle_seconds=1e-09, n_instances=1).update(global_cycle_seconds=1e-09, action_latency_cycles=1)
+2026-03-14 16:32:51 INFO        CactiSRAM estimated 1.9048e-11 with accuracy 80%. Messages:
+2026-03-14 16:32:51 INFO        | Unused arguments (datawidth, has_power_gating, cluster_size, reduction_supported, multiple_buffering, min_utilization, allow_overbooking, meshX, meshY, version, global_cycle_seconds, DATAWIDTH, ARRAY_X, ARRAY_Y, action_latency_cycles, cycle_seconds, n_instances) provided for ['SRAM', 'sram'].__init__. Arguments used: (depth, width, n_banks, technology)
+2026-03-14 16:32:51 INFO        | Unused arguments (global_cycle_seconds, action_latency_cycles) provided for ['SRAM', 'sram'].update. Arguments used: ()
+2026-03-14 16:32:51 INFO        | Calling CACTI with cache_size=65536 n_rw_ports=1 block_size=8 tech_node_um=0.045 n_banks=2 tag_size=0 associativity=1
+2026-03-14 16:32:51 INFO        | Calling CACTI with input path /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_inputs_outputs/tmpnx1u834z
+2026-03-14 16:32:51 INFO        | CACTI output will be written to /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_inputs_outputs/tmpxhishqil
+2026-03-14 16:32:51 INFO        | CACTI executable not found at /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti/cacti
+2026-03-14 16:32:51 INFO        | Calling: cd /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in ; ./cacti -infile /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_inputs_outputs/tmpnx1u834z >> /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_inputs_outputs/tmpxhishqil 2>&1
+2026-03-14 16:32:51 INFO        | Cache bandwidth: 16.0 bytes/cycle
+2026-03-14 16:32:51 INFO        | Cache bandwidth: 77531118446.95479 bits/second
+2026-03-14 16:32:51 INFO        
+2026-03-14 16:32:51 INFO        ENERGY ESTIMATION for SRAM(depth=64, width=64, datawidth=16, global_cycle_seconds=1e-09, action_latency_cycles=1, cycle_seconds=1e-09, technology=45nm, n_instances=1).read(global_cycle_seconds=1e-09, action_latency_cycles=1, cycle_seconds=1e-09, technology=45nm, n_instances=1)
+2026-03-14 16:32:51 INFO        CactiSRAM estimated 1.4136500000000001e-12 with accuracy 80%. Messages:
+2026-03-14 16:32:51 INFO        | Unused arguments (datawidth, global_cycle_seconds, action_latency_cycles, cycle_seconds, n_instances) provided for ['SRAM', 'sram'].__init__. Arguments used: (depth, width, technology)
+2026-03-14 16:32:51 INFO        | Unused arguments (global_cycle_seconds, action_latency_cycles, cycle_seconds, technology, n_instances) provided for ['SRAM', 'sram'].read. Arguments used: ()
+2026-03-14 16:32:51 INFO        | Calling CACTI with cache_size=512 n_rw_ports=1 block_size=8 tech_node_um=0.045 n_banks=1 tag_size=0 associativity=1
+2026-03-14 16:32:51 INFO        | Calling CACTI with input path /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_inputs_outputs/tmphbo4n_fj
+2026-03-14 16:32:51 INFO        | CACTI output will be written to /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_inputs_outputs/tmpli78z5j1
+2026-03-14 16:32:51 INFO        | CACTI executable not found at /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti/cacti
+2026-03-14 16:32:51 INFO        | Calling: cd /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in ; ./cacti -infile /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_inputs_outputs/tmphbo4n_fj >> /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_inputs_outputs/tmpli78z5j1 2>&1
+2026-03-14 16:32:51 INFO        | Cache bandwidth: 8.0 bytes/cycle
+2026-03-14 16:32:51 INFO        | Cache bandwidth: 112577947035.59398 bits/second
+2026-03-14 16:32:51 INFO        
+2026-03-14 16:32:51 INFO        ENERGY ESTIMATION for SRAM(depth=64, width=64, datawidth=16, global_cycle_seconds=1e-09, action_latency_cycles=1, cycle_seconds=1e-09, technology=45nm, n_instances=1).write(global_cycle_seconds=1e-09, action_latency_cycles=1, cycle_seconds=1e-09, technology=45nm, n_instances=1)
+2026-03-14 16:32:52 INFO        CactiSRAM estimated 2.2808e-12 with accuracy 80%. Messages:
+2026-03-14 16:32:52 INFO        | Unused arguments (datawidth, global_cycle_seconds, action_latency_cycles, cycle_seconds, n_instances) provided for ['SRAM', 'sram'].__init__. Arguments used: (depth, width, technology)
+2026-03-14 16:32:52 INFO        | Unused arguments (global_cycle_seconds, action_latency_cycles, cycle_seconds, technology, n_instances) provided for ['SRAM', 'sram'].write. Arguments used: ()
+2026-03-14 16:32:52 INFO        | Calling CACTI with cache_size=512 n_rw_ports=1 block_size=8 tech_node_um=0.045 n_banks=1 tag_size=0 associativity=1
+2026-03-14 16:32:52 INFO        | Calling CACTI with input path /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_inputs_outputs/tmpm8icgxeq
+2026-03-14 16:32:52 INFO        | CACTI output will be written to /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_inputs_outputs/tmpchd2ygwg
+2026-03-14 16:32:52 INFO        | CACTI executable not found at /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti/cacti
+2026-03-14 16:32:52 INFO        | Calling: cd /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in ; ./cacti -infile /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_inputs_outputs/tmpm8icgxeq >> /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_inputs_outputs/tmpchd2ygwg 2>&1
+2026-03-14 16:32:52 INFO        | Cache bandwidth: 8.0 bytes/cycle
+2026-03-14 16:32:52 INFO        | Cache bandwidth: 112577947035.59398 bits/second
+2026-03-14 16:32:52 INFO        
+2026-03-14 16:32:52 INFO        ENERGY ESTIMATION for SRAM(depth=64, width=64, datawidth=16, global_cycle_seconds=1e-09, action_latency_cycles=1, cycle_seconds=1e-09, technology=45nm, n_instances=1).write(global_cycle_seconds=1e-09, action_latency_cycles=1, cycle_seconds=1e-09, technology=45nm, n_instances=1)
+2026-03-14 16:32:52 INFO        CactiSRAM estimated 2.2808e-12 with accuracy 80%. Messages:
+2026-03-14 16:32:52 INFO        | Unused arguments (datawidth, global_cycle_seconds, action_latency_cycles, cycle_seconds, n_instances) provided for ['SRAM', 'sram'].__init__. Arguments used: (depth, width, technology)
+2026-03-14 16:32:52 INFO        | Unused arguments (global_cycle_seconds, action_latency_cycles, cycle_seconds, technology, n_instances) provided for ['SRAM', 'sram'].write. Arguments used: ()
+2026-03-14 16:32:52 INFO        | Calling CACTI with cache_size=512 n_rw_ports=1 block_size=8 tech_node_um=0.045 n_banks=1 tag_size=0 associativity=1
+2026-03-14 16:32:52 INFO        | Calling CACTI with input path /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_inputs_outputs/tmpuxhb0mh4
+2026-03-14 16:32:52 INFO        | CACTI output will be written to /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_inputs_outputs/tmpnk0lv8x2
+2026-03-14 16:32:52 INFO        | CACTI executable not found at /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti/cacti
+2026-03-14 16:32:52 INFO        | Calling: cd /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in ; ./cacti -infile /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_inputs_outputs/tmpuxhb0mh4 >> /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_inputs_outputs/tmpnk0lv8x2 2>&1
+2026-03-14 16:32:52 INFO        | Cache bandwidth: 8.0 bytes/cycle
+2026-03-14 16:32:52 INFO        | Cache bandwidth: 112577947035.59398 bits/second
+2026-03-14 16:32:52 INFO        
+2026-03-14 16:32:52 INFO        ENERGY ESTIMATION for SRAM(depth=64, width=64, datawidth=16, global_cycle_seconds=1e-09, action_latency_cycles=1, cycle_seconds=1e-09, technology=45nm, n_instances=1).leak(global_cycle_seconds=1e-09, action_latency_cycles=1, cycle_seconds=1e-09, technology=45nm, n_instances=1)
+2026-03-14 16:32:52 INFO        CactiSRAM estimated 1.89185e-17 with accuracy 80%. Messages:
+2026-03-14 16:32:52 INFO        | Unused arguments (datawidth, global_cycle_seconds, action_latency_cycles, cycle_seconds, n_instances) provided for ['SRAM', 'sram'].__init__. Arguments used: (depth, width, technology)
+2026-03-14 16:32:52 INFO        | Unused arguments (action_latency_cycles, cycle_seconds, technology, n_instances) provided for ['SRAM', 'sram'].leak. Arguments used: (global_cycle_seconds)
+2026-03-14 16:32:52 INFO        | Calling CACTI with cache_size=512 n_rw_ports=1 block_size=8 tech_node_um=0.045 n_banks=1 tag_size=0 associativity=1
+2026-03-14 16:32:52 INFO        | Calling CACTI with input path /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_inputs_outputs/tmp9n7ykfjp
+2026-03-14 16:32:52 INFO        | CACTI output will be written to /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_inputs_outputs/tmpt43ztow0
+2026-03-14 16:32:52 INFO        | CACTI executable not found at /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti/cacti
+2026-03-14 16:32:52 INFO        | Calling: cd /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in ; ./cacti -infile /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_inputs_outputs/tmp9n7ykfjp >> /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_inputs_outputs/tmpt43ztow0 2>&1
+2026-03-14 16:32:52 INFO        | Cache bandwidth: 8.0 bytes/cycle
+2026-03-14 16:32:52 INFO        | Cache bandwidth: 112577947035.59398 bits/second
+2026-03-14 16:32:52 INFO        | Multiplying by n_instances 1
+2026-03-14 16:32:52 INFO        
+2026-03-14 16:32:52 INFO        ENERGY ESTIMATION for aladdin_adder(width=32, global_cycle_seconds=1e-09, action_latency_cycles=1, cycle_seconds=1e-09, technology=45nm, n_instances=1).add(global_cycle_seconds=1e-09, action_latency_cycles=1, cycle_seconds=1e-09, technology=45nm, n_instances=1)
+2026-03-14 16:32:52 INFO        Library estimated 0.26570061348866136p with accuracy 90%. Messages:
+2026-03-14 16:32:52 INFO        | Found 1 entries for aladdin_adder.add.
+2026-03-14 16:32:52 INFO        | Checking entry "{'technology': '40nm', 'global_cycle_seconds': '1e-9', 'width|datawidth': '32', 'energy': '0.21', 'area': '2.78E+02', 'action': 'add', 'name': 'aladdin_adder', 'n_instances': 1}
+2026-03-14 16:32:52 INFO        | value=0.21, matching_attrs=3, log=['Scaling global_cycle_seconds from 1e-9 to 1e-09', 'Scaling technology from 40nm to 45nm', 'Scaled aladdin_adder.global_cycle_seconds from 1e-09 to 1e-09: 1x energy', 'Scaled aladdin_adder.technology from 40.0 to 45.0: 1.265241016612673x energy', 'aladdin_adder energy has been scaled 1.265241016612673x']
+2026-03-14 16:32:52 INFO        | Best-matching entry: {'technology': '40nm', 'global_cycle_seconds': '1e-9', 'width|datawidth': '32', 'energy': '0.21', 'area': '2.78E+02', 'action': 'add', 'name': 'aladdin_adder', 'n_instances': 1}
+2026-03-14 16:32:52 INFO        | Scaling global_cycle_seconds from 1e-9 to 1e-09
+2026-03-14 16:32:52 INFO        | Scaling technology from 40nm to 45nm
+2026-03-14 16:32:52 INFO        | Scaled aladdin_adder.global_cycle_seconds from 1e-09 to 1e-09: 1x energy
+2026-03-14 16:32:52 INFO        | Scaled aladdin_adder.technology from 40.0 to 45.0: 1.265241016612673x energy
+2026-03-14 16:32:52 INFO        | aladdin_adder energy has been scaled 1.265241016612673x
+2026-03-14 16:32:52 INFO        
+2026-03-14 16:32:52 INFO        ENERGY ESTIMATION for aladdin_multiplier(width=16, global_cycle_seconds=1e-09, action_latency_cycles=1, cycle_seconds=1e-09, technology=45nm, n_instances=1).multiply(global_cycle_seconds=1e-09, action_latency_cycles=1, cycle_seconds=1e-09, technology=45nm, n_instances=1)
+2026-03-14 16:32:52 INFO        Library estimated 8.021628045324347p with accuracy 90%. Messages:
+2026-03-14 16:32:52 INFO        | Found 1 entries for aladdin_multiplier.multiply.
+2026-03-14 16:32:52 INFO        | Checking entry "{'technology': '40nm', 'global_cycle_seconds': '1e-9', 'width|datawidth': '32', 'width_a|datawidth_a': '32', 'width_b|datawidth_b': '32', 'energy(pJ)': '12.68', 'area(um^2)': '6350', 'action': 'multiply', 'name': 'aladdin_multiplier', 'n_instances': 1}
+2026-03-14 16:32:52 INFO        | value=12.68, matching_attrs=2, log=['Scaling width from 32 to 16', 'Scaling global_cycle_seconds from 1e-9 to 1e-09', 'Scaling technology from 40nm to 45nm', 'Scaled aladdin_multiplier.width from 32.0 to 16.0: 0.5x energy', 'Scaled aladdin_multiplier.global_cycle_seconds from 1e-09 to 1e-09: 1x energy', 'Scaled aladdin_multiplier.technology from 40.0 to 45.0: 1.265241016612673x energy', 'aladdin_multiplier energy has been scaled 0.6326205083063365x']
+2026-03-14 16:32:52 INFO        | Best-matching entry: {'technology': '40nm', 'global_cycle_seconds': '1e-9', 'width|datawidth': '32', 'width_a|datawidth_a': '32', 'width_b|datawidth_b': '32', 'energy(pJ)': '12.68', 'area(um^2)': '6350', 'action': 'multiply', 'name': 'aladdin_multiplier', 'n_instances': 1}
+2026-03-14 16:32:52 INFO        | Scaling width from 32 to 16
+2026-03-14 16:32:52 INFO        | Scaling global_cycle_seconds from 1e-9 to 1e-09
+2026-03-14 16:32:52 INFO        | Scaling technology from 40nm to 45nm
+2026-03-14 16:32:52 INFO        | Scaled aladdin_multiplier.width from 32.0 to 16.0: 0.5x energy
+2026-03-14 16:32:52 INFO        | Scaled aladdin_multiplier.global_cycle_seconds from 1e-09 to 1e-09: 1x energy
+2026-03-14 16:32:52 INFO        | Scaled aladdin_multiplier.technology from 40.0 to 45.0: 1.265241016612673x energy
+2026-03-14 16:32:52 INFO        | aladdin_multiplier energy has been scaled 0.6326205083063365x
+2026-03-14 16:32:52 WARNING     No action counts are specified as yaml input
+2026-03-14 16:32:52 INFO        
+2026-03-14 16:32:52 INFO        AREA ESTIMATION for DRAM(type=LPDDR4, width=64, datawidth=16, depth=1073741824, has_power_gating=False, n_banks=2, cluster_size=1, reduction_supported=True, multiple_buffering=1, min_utilization=0, allow_overbooking=False, meshX=1, meshY=1, version=0.4, technology=45nm, global_cycle_seconds=1e-09, DATAWIDTH=16, ARRAY_X=16, ARRAY_Y=16, action_latency_cycles=1, cycle_seconds=1e-09, n_instances=1)
+2026-03-14 16:32:52 INFO        CactiDRAM estimated 0 with accuracy 80%. Messages:
+2026-03-14 16:32:52 INFO        | Unused arguments (datawidth, depth, has_power_gating, n_banks, cluster_size, reduction_supported, multiple_buffering, min_utilization, allow_overbooking, meshX, meshY, version, technology, global_cycle_seconds, DATAWIDTH, ARRAY_X, ARRAY_Y, action_latency_cycles, cycle_seconds, n_instances) provided for ['DRAM', 'dram'].__init__. Arguments used: (type, width)
+2026-03-14 16:32:52 INFO        | Multiplying by n_instances 1
+2026-03-14 16:32:52 INFO        
+2026-03-14 16:32:52 INFO        AREA ESTIMATION for SRAM(depth=8192, width=64, datawidth=16, has_power_gating=False, n_banks=2, cluster_size=1, reduction_supported=True, multiple_buffering=1, min_utilization=0, allow_overbooking=False, meshX=1, meshY=1, technology=45nm, version=0.4, global_cycle_seconds=1e-09, DATAWIDTH=16, ARRAY_X=16, ARRAY_Y=16, action_latency_cycles=1, cycle_seconds=1e-09, n_instances=1)
+2026-03-14 16:32:54 INFO        CactiSRAM estimated 2.07737e-07 with accuracy 80%. Messages:
+2026-03-14 16:32:54 INFO        | Unused arguments (datawidth, has_power_gating, cluster_size, reduction_supported, multiple_buffering, min_utilization, allow_overbooking, meshX, meshY, version, global_cycle_seconds, DATAWIDTH, ARRAY_X, ARRAY_Y, action_latency_cycles, cycle_seconds, n_instances) provided for ['SRAM', 'sram'].__init__. Arguments used: (depth, width, n_banks, technology)
+2026-03-14 16:32:54 INFO        | Calling CACTI with cache_size=65536 n_rw_ports=1 block_size=8 tech_node_um=0.045 n_banks=2 tag_size=0 associativity=1
+2026-03-14 16:32:54 INFO        | Calling CACTI with input path /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_inputs_outputs/tmp0_2jz50l
+2026-03-14 16:32:54 INFO        | CACTI output will be written to /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_inputs_outputs/tmp9atawh0z
+2026-03-14 16:32:54 INFO        | CACTI executable not found at /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti/cacti
+2026-03-14 16:32:54 INFO        | Calling: cd /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in ; ./cacti -infile /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_inputs_outputs/tmp0_2jz50l >> /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_inputs_outputs/tmp9atawh0z 2>&1
+2026-03-14 16:32:54 INFO        | Cache bandwidth: 16.0 bytes/cycle
+2026-03-14 16:32:54 INFO        | Cache bandwidth: 77531118446.95479 bits/second
+2026-03-14 16:32:54 INFO        | Multiplying by n_instances 1
+2026-03-14 16:32:54 INFO        
+2026-03-14 16:32:54 INFO        AREA ESTIMATION for dummy_storage(width=1, depth=1, datawidth=1, technology=-1, has_power_gating=False, n_banks=2, cluster_size=1, reduction_supported=True, multiple_buffering=1, min_utilization=0, allow_overbooking=False, meshX=1, meshY=1, version=0.4, global_cycle_seconds=1e-09, DATAWIDTH=16, ARRAY_X=16, ARRAY_Y=16, action_latency_cycles=1, cycle_seconds=1e-09, n_instances=1)
+2026-03-14 16:32:54 INFO        dummy estimated 1u^2 with accuracy 100%. Messages:
+2026-03-14 16:32:54 INFO        | Multiplying by n_instances 1
+2026-03-14 16:32:54 INFO        
+2026-03-14 16:32:54 INFO        AREA ESTIMATION for SRAM(depth=64, width=64, datawidth=16, global_cycle_seconds=1e-09, action_latency_cycles=1, cycle_seconds=1e-09, technology=45nm, n_instances=1)
+2026-03-14 16:32:54 INFO        CactiSRAM estimated 2.14376e-09 with accuracy 80%. Messages:
+2026-03-14 16:32:54 INFO        | Unused arguments (datawidth, global_cycle_seconds, action_latency_cycles, cycle_seconds, n_instances) provided for ['SRAM', 'sram'].__init__. Arguments used: (depth, width, technology)
+2026-03-14 16:32:54 INFO        | Calling CACTI with cache_size=512 n_rw_ports=1 block_size=8 tech_node_um=0.045 n_banks=1 tag_size=0 associativity=1
+2026-03-14 16:32:54 INFO        | Calling CACTI with input path /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_inputs_outputs/tmpt33hqxn4
+2026-03-14 16:32:54 INFO        | CACTI output will be written to /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_inputs_outputs/tmpi876v8xs
+2026-03-14 16:32:54 INFO        | CACTI executable not found at /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti/cacti
+2026-03-14 16:32:54 INFO        | Calling: cd /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in ; ./cacti -infile /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_inputs_outputs/tmpt33hqxn4 >> /usr/local/share/accelergy/estimation_plug_ins/accelergy-cacti-plug-in/cacti_inputs_outputs/tmpi876v8xs 2>&1
+2026-03-14 16:32:54 INFO        | Cache bandwidth: 8.0 bytes/cycle
+2026-03-14 16:32:54 INFO        | Cache bandwidth: 112577947035.59398 bits/second
+2026-03-14 16:32:54 INFO        | Multiplying by n_instances 1
+2026-03-14 16:32:54 INFO        
+2026-03-14 16:32:54 INFO        AREA ESTIMATION for aladdin_adder(width=32, global_cycle_seconds=1e-09, action_latency_cycles=1, cycle_seconds=1e-09, technology=45nm, n_instances=1)
+2026-03-14 16:32:54 INFO        Library estimated 483.2923076923077u^2 with accuracy 90%. Messages:
+2026-03-14 16:32:54 INFO        | Found 5 entries for aladdin_adder.
+2026-03-14 16:32:54 INFO        | Checking entry "{'technology': '40nm', 'global_cycle_seconds': '1e-9', 'width|datawidth': '32', 'energy': '0.21', 'area': '2.78E+02', 'action': 'add', 'name': 'aladdin_adder', 'n_instances': 1}
+2026-03-14 16:32:54 INFO        | value=278.0, matching_attrs=3, log=['Scaling global_cycle_seconds from 1e-9 to 1e-09', 'Scaling technology from 40nm to 45nm', 'Scaled aladdin_adder.global_cycle_seconds from 1e-09 to 1e-09: 1x area', 'Scaled aladdin_adder.technology from 40.0 to 45.0: 1.7384615384615385x area', 'aladdin_adder area has been scaled 1.7384615384615385x']
+2026-03-14 16:32:54 INFO        | Checking entry "{'technology': '40nm', 'global_cycle_seconds': '1e-9', 'width|datawidth': '32', 'energy': '0.21', 'area': '2.78E+02', 'action': 'read', 'name': 'aladdin_adder', 'n_instances': 1}
+2026-03-14 16:32:54 INFO        | value=278.0, matching_attrs=3, log=['Scaling global_cycle_seconds from 1e-9 to 1e-09', 'Scaling technology from 40nm to 45nm', 'Scaled aladdin_adder.global_cycle_seconds from 1e-09 to 1e-09: 1x area', 'Scaled aladdin_adder.technology from 40.0 to 45.0: 1.7384615384615385x area', 'aladdin_adder area has been scaled 1.7384615384615385x']
+2026-03-14 16:32:54 INFO        | Checking entry "{'technology': '40nm', 'global_cycle_seconds': '1e-9', 'width|datawidth': '32', 'energy': '0.0024', 'area': '2.78E+02', 'action': 'leak', 'name': 'aladdin_adder', 'n_instances': 1}
+2026-03-14 16:32:54 INFO        | value=278.0, matching_attrs=3, log=['Scaling global_cycle_seconds from 1e-9 to 1e-09', 'Scaling technology from 40nm to 45nm', 'Scaled aladdin_adder.global_cycle_seconds from 1e-09 to 1e-09: 1x area', 'Scaled aladdin_adder.technology from 40.0 to 45.0: 1.7384615384615385x area', 'aladdin_adder area has been scaled 1.7384615384615385x']
+2026-03-14 16:32:54 INFO        | Checking entry "{'technology': '40nm', 'global_cycle_seconds': '1e-9', 'width|datawidth': '32', 'energy': '0', 'area': '2.78E+02', 'action': 'update', 'name': 'aladdin_adder', 'n_instances': 1}
+2026-03-14 16:32:54 INFO        | value=278.0, matching_attrs=3, log=['Scaling global_cycle_seconds from 1e-9 to 1e-09', 'Scaling technology from 40nm to 45nm', 'Scaled aladdin_adder.global_cycle_seconds from 1e-09 to 1e-09: 1x area', 'Scaled aladdin_adder.technology from 40.0 to 45.0: 1.7384615384615385x area', 'aladdin_adder area has been scaled 1.7384615384615385x']
+2026-03-14 16:32:54 INFO        | Checking entry "{'technology': '40nm', 'global_cycle_seconds': '1e-9', 'width|datawidth': '32', 'energy': '0', 'area': '2.78E+02', 'action': 'write', 'name': 'aladdin_adder', 'n_instances': 1}
+2026-03-14 16:32:54 INFO        | value=278.0, matching_attrs=3, log=['Scaling global_cycle_seconds from 1e-9 to 1e-09', 'Scaling technology from 40nm to 45nm', 'Scaled aladdin_adder.global_cycle_seconds from 1e-09 to 1e-09: 1x area', 'Scaled aladdin_adder.technology from 40.0 to 45.0: 1.7384615384615385x area', 'aladdin_adder area has been scaled 1.7384615384615385x']
+2026-03-14 16:32:54 INFO        | Best-matching entry: {'technology': '40nm', 'global_cycle_seconds': '1e-9', 'width|datawidth': '32', 'energy': '0.21', 'area': '2.78E+02', 'action': 'add', 'name': 'aladdin_adder', 'n_instances': 1}
+2026-03-14 16:32:54 INFO        | Scaling global_cycle_seconds from 1e-9 to 1e-09
+2026-03-14 16:32:54 INFO        | Scaling technology from 40nm to 45nm
+2026-03-14 16:32:54 INFO        | Scaled aladdin_adder.global_cycle_seconds from 1e-09 to 1e-09: 1x area
+2026-03-14 16:32:54 INFO        | Scaled aladdin_adder.technology from 40.0 to 45.0: 1.7384615384615385x area
+2026-03-14 16:32:54 INFO        | aladdin_adder area has been scaled 1.7384615384615385x
+2026-03-14 16:32:54 INFO        | Multiplying by n_instances 1
+2026-03-14 16:32:54 INFO        
+2026-03-14 16:32:54 INFO        AREA ESTIMATION for aladdin_multiplier(width=16, global_cycle_seconds=1e-09, action_latency_cycles=1, cycle_seconds=1e-09, technology=45nm, n_instances=1)
+2026-03-14 16:32:54 INFO        Library estimated 5519.615384615385u^2 with accuracy 90%. Messages:
+2026-03-14 16:32:54 INFO        | Found 5 entries for aladdin_multiplier.
+2026-03-14 16:32:54 INFO        | Checking entry "{'technology': '40nm', 'global_cycle_seconds': '1e-9', 'width|datawidth': '32', 'width_a|datawidth_a': '32', 'width_b|datawidth_b': '32', 'energy(pJ)': '12.68', 'area(um^2)': '6350', 'action': 'multiply', 'name': 'aladdin_multiplier', 'n_instances': 1}
+2026-03-14 16:32:54 INFO        | value=6350.0, matching_attrs=2, log=['Scaling width from 32 to 16', 'Scaling global_cycle_seconds from 1e-9 to 1e-09', 'Scaling technology from 40nm to 45nm', 'Scaled aladdin_multiplier.width from 32.0 to 16.0: 0.5x area', 'Scaled aladdin_multiplier.global_cycle_seconds from 1e-09 to 1e-09: 1x area', 'Scaled aladdin_multiplier.technology from 40.0 to 45.0: 1.7384615384615385x area', 'aladdin_multiplier area has been scaled 0.8692307692307693x']
+2026-03-14 16:32:54 INFO        | Checking entry "{'technology': '40nm', 'global_cycle_seconds': '1e-9', 'width|datawidth': '32', 'width_a|datawidth_a': '32', 'width_b|datawidth_b': '32', 'energy(pJ)': '12.68', 'area(um^2)': '6350', 'action': 'read', 'name': 'aladdin_multiplier', 'n_instances': 1}
+2026-03-14 16:32:54 INFO        | value=6350.0, matching_attrs=2, log=['Scaling width from 32 to 16', 'Scaling global_cycle_seconds from 1e-9 to 1e-09', 'Scaling technology from 40nm to 45nm', 'Scaled aladdin_multiplier.width from 32.0 to 16.0: 0.5x area', 'Scaled aladdin_multiplier.global_cycle_seconds from 1e-09 to 1e-09: 1x area', 'Scaled aladdin_multiplier.technology from 40.0 to 45.0: 1.7384615384615385x area', 'aladdin_multiplier area has been scaled 0.8692307692307693x']
+2026-03-14 16:32:54 INFO        | Checking entry "{'technology': '40nm', 'global_cycle_seconds': '1e-9', 'width|datawidth': '32', 'width_a|datawidth_a': '32', 'width_b|datawidth_b': '32', 'energy(pJ)': '0.08', 'area(um^2)': '6350', 'action': 'leak', 'name': 'aladdin_multiplier', 'n_instances': 1}
+2026-03-14 16:32:54 INFO        | value=6350.0, matching_attrs=2, log=['Scaling width from 32 to 16', 'Scaling global_cycle_seconds from 1e-9 to 1e-09', 'Scaling technology from 40nm to 45nm', 'Scaled aladdin_multiplier.width from 32.0 to 16.0: 0.5x area', 'Scaled aladdin_multiplier.global_cycle_seconds from 1e-09 to 1e-09: 1x area', 'Scaled aladdin_multiplier.technology from 40.0 to 45.0: 1.7384615384615385x area', 'aladdin_multiplier area has been scaled 0.8692307692307693x']
+2026-03-14 16:32:54 INFO        | Checking entry "{'technology': '40nm', 'global_cycle_seconds': '1e-9', 'width|datawidth': '32', 'width_a|datawidth_a': '32', 'width_b|datawidth_b': '32', 'energy(pJ)': '0', 'area(um^2)': '6350', 'action': 'update', 'name': 'aladdin_multiplier', 'n_instances': 1}
+2026-03-14 16:32:54 INFO        | value=6350.0, matching_attrs=2, log=['Scaling width from 32 to 16', 'Scaling global_cycle_seconds from 1e-9 to 1e-09', 'Scaling technology from 40nm to 45nm', 'Scaled aladdin_multiplier.width from 32.0 to 16.0: 0.5x area', 'Scaled aladdin_multiplier.global_cycle_seconds from 1e-09 to 1e-09: 1x area', 'Scaled aladdin_multiplier.technology from 40.0 to 45.0: 1.7384615384615385x area', 'aladdin_multiplier area has been scaled 0.8692307692307693x']
+2026-03-14 16:32:54 INFO        | Checking entry "{'technology': '40nm', 'global_cycle_seconds': '1e-9', 'width|datawidth': '32', 'width_a|datawidth_a': '32', 'width_b|datawidth_b': '32', 'energy(pJ)': '0', 'area(um^2)': '6350', 'action': 'write', 'name': 'aladdin_multiplier', 'n_instances': 1}
+2026-03-14 16:32:54 INFO        | value=6350.0, matching_attrs=2, log=['Scaling width from 32 to 16', 'Scaling global_cycle_seconds from 1e-9 to 1e-09', 'Scaling technology from 40nm to 45nm', 'Scaled aladdin_multiplier.width from 32.0 to 16.0: 0.5x area', 'Scaled aladdin_multiplier.global_cycle_seconds from 1e-09 to 1e-09: 1x area', 'Scaled aladdin_multiplier.technology from 40.0 to 45.0: 1.7384615384615385x area', 'aladdin_multiplier area has been scaled 0.8692307692307693x']
+2026-03-14 16:32:54 INFO        | Best-matching entry: {'technology': '40nm', 'global_cycle_seconds': '1e-9', 'width|datawidth': '32', 'width_a|datawidth_a': '32', 'width_b|datawidth_b': '32', 'energy(pJ)': '12.68', 'area(um^2)': '6350', 'action': 'multiply', 'name': 'aladdin_multiplier', 'n_instances': 1}
+2026-03-14 16:32:54 INFO        | Scaling width from 32 to 16
+2026-03-14 16:32:54 INFO        | Scaling global_cycle_seconds from 1e-9 to 1e-09
+2026-03-14 16:32:54 INFO        | Scaling technology from 40nm to 45nm
+2026-03-14 16:32:54 INFO        | Scaled aladdin_multiplier.width from 32.0 to 16.0: 0.5x area
+2026-03-14 16:32:54 INFO        | Scaled aladdin_multiplier.global_cycle_seconds from 1e-09 to 1e-09: 1x area
+2026-03-14 16:32:54 INFO        | Scaled aladdin_multiplier.technology from 40.0 to 45.0: 1.7384615384615385x area
+2026-03-14 16:32:54 INFO        | aladdin_multiplier area has been scaled 0.8692307692307693x
+2026-03-14 16:32:54 INFO        | Multiplying by n_instances 1
+2026-03-14 16:32:54 INFO        flattened architecture is saved to:
+2026-03-14 16:32:54 INFO        ./timeloop-mapper.flattened_architecture.yaml
+2026-03-14 16:32:54 INFO        energy reference table is saved to:
+2026-03-14 16:32:54 INFO        ./timeloop-mapper.ERT.yaml
+2026-03-14 16:32:54 INFO        energy reference table summary is saved to:
+2026-03-14 16:32:54 INFO        ./timeloop-mapper.ERT_summary.yaml
+2026-03-14 16:32:54 WARNING     no runtime energy estimations are generated... not generating energy_estimation.yaml
+2026-03-14 16:32:54 INFO        area reference table is saved to:
+2026-03-14 16:32:54 INFO        ./timeloop-mapper.ART.yaml
+2026-03-14 16:32:54 INFO        area reference table summary is saved to:
+2026-03-14 16:32:54 INFO        ./timeloop-mapper.ART_summary.yaml

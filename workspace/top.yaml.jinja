@@ -1,0 +1,18 @@
+# Top-level Timeloop v0.4 specification
+# Used by: pytimeloop.timeloopfe.v4.Specification.from_yaml_files()
+#
+# Jinja2 variables (pass via jinja_parse_data):
+#   arch        – architecture file name  (default: systolic_array.yaml)
+#   problem     – workload file name      (default: prefill_qk.yaml)
+#   constraints – mapspace file name      (default: constraints_ws.yaml)
+{{add_to_path(cwd() ~ '/arch')}}
+{{add_to_path(cwd() ~ '/arch/components')}}
+{{add_to_path(cwd() ~ '/workloads')}}
+{{add_to_path(cwd() ~ '/mapspace')}}
+
+architecture: {{include(arch        | default('systolic_array.yaml'),  'architecture')}}
+components:   {{include('components.yaml',                              'components')}}
+variables:    {{include('variables.yaml',                               'variables')}}
+mapper:       {{include('mapper.yaml',                                  'mapper')}}
+problem:      {{include(problem     | default('prefill_qk.yaml'),       'problem')}}
+mapspace:     {{include(constraints | default('constraints_ws.yaml'),   'mapspace')}}

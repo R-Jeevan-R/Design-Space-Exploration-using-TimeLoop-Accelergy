@@ -1,0 +1,4 @@
+# Timeloop v4 mapspace placeholder for IS experiments.
+mapspace:
+  version: 0.4
+  template: ruby

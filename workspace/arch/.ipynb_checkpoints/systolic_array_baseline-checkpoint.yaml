@@ -1,0 +1,64 @@
+# ============================================================
+# Systolic Array Baseline Architecture for GQA GEMM
+# ============================================================
+# Output-stationary dataflow, inspired by TPU/Simba templates.
+# This is a starting point — sweep PE dimensions and buffer
+# sizes in the design-space exploration phase.
+# ============================================================
+
+architecture:
+  version: 0.4
+  nodes:
+    - !Container
+      name: system
+      attributes:
+        technology: "45nm"   # Change to target process node
+
+    - !Component
+      name: DRAM
+      class: DRAM
+      attributes:
+        type: "LPDDR4"
+        width: 64
+        datawidth: 16
+      subclass: DRAM
+
+    - !Container
+      name: chip
+      attributes:
+        technology: "45nm"
+
+    - !Component
+      name: global_buffer
+      class: SRAM
+      attributes:
+        depth: 16384        # 16K entries
+        width: 256           # 256-bit bus
+        n_banks: 8
+        datawidth: 16
+      subclass: smartbuffer_SRAM
+
+    - !Container
+      name: pe_array
+      spatial:
+        meshX: 16
+        meshY: 16           # 16×16 = 256 PEs
+      constraints:
+        spatial:
+          permutation: [M, N, K]  # Output-stationary default
+
+    - !Component
+      name: pe_scratchpad
+      class: SRAM
+      attributes:
+        depth: 64
+        width: 16
+        datawidth: 16
+      subclass: smartbuffer_SRAM
+
+    - !Component
+      name: mac
+      class: intmac
+      attributes:
+        datawidth: 16
+      subclass: intmac

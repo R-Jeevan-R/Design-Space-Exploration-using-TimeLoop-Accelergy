@@ -1,0 +1,35 @@
+# Decode Phase – Q×K^T GEMM
+# LLaMA-3-8B GQA, one KV group (4 Q heads sharing 1 KV head)
+#
+# Operation:  q (1, K) × K^T (K, N) → scores (1, N)
+#   M = 1            (single new token generated)
+#   N = kv_seq_len   = 512   (full KV cache must be read)
+#   K = head_dim     = 128
+#
+# Memory intensity:  the entire K cache – N×K×2 B = 128 KB per group –
+# must be streamed from wherever it is stored (DRAM or L2).
+# This is the memory-bound kernel that dominates decode latency.
+
+problem:
+  version: 0.4
+  shape:
+    name: "GQA_Decode_QK"
+    dimensions: [M, N, K]
+    data_spaces:
+      - name: A          # Query vector  q[1][K]
+        projection:
+          - [[M]]
+          - [[K]]
+      - name: B          # Key cache  K[K][N]
+        projection:
+          - [[K]]
+          - [[N]]
+      - name: Z          # Attention scores  s[1][N]
+        projection:
+          - [[M]]
+          - [[N]]
+        read_write: True
+  instance:
+    M: 1      # single decode token
+    N: 512    # KV cache length
+    K: 128    # head dimension

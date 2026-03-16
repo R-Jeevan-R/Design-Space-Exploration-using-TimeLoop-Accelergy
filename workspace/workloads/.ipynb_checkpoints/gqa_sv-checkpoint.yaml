@@ -1,0 +1,42 @@
+# ============================================================
+# GQA Score × V Workload — LLaMA-3-8B
+# ============================================================
+# After softmax, multiply attention scores by V.
+#
+# S×V GEMM per group:
+#   S shape:  [group_q_heads, seq_len, seq_len] = [4, S, S]
+#   V shape:  [1, seq_len, d_k]                 = [1, S, 128]
+#   Output:   [4, S, d_k]  = [4, S, 128]
+#
+# We model one group's GEMM.
+# Total groups = 8.
+# ============================================================
+
+problem:
+  version: 0.4
+  shape:
+    name: "GQA_SV"
+    dimensions: [M, N, K]
+    data-spaces:
+      - name: Scores   # Attention weights after softmax (input)
+        projection:
+          - [[M]]
+          - [[K]]
+      - name: V        # Value matrix (input)
+        projection:
+          - [[K]]
+          - [[N]]
+      - name: Output   # Attention output (output)
+        projection:
+          - [[M]]
+          - [[N]]
+        read-write: true
+
+  instance:
+    # For seq_len=1024, one GQA group:
+    #   M = group_q_heads × seq_len = 4 × 1024 = 4096
+    #   N = d_k = 128
+    #   K = seq_len = 1024
+    M: 4096
+    N: 128
+    K: 1024

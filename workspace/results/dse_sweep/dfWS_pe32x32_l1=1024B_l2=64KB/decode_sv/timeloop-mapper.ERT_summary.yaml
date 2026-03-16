@@ -1,0 +1,51 @@
+ERT_summary:
+    version: '0.4'
+    table_summary:
+      - name: system_top_level.DRAM[1..1]
+        actions:
+          - name: leak
+            energy: 0.0
+          - name: write
+            energy: 512.0
+          - name: read
+            energy: 512.0
+          - name: update
+            energy: 512.0
+        primitive_estimation(s):
+          - name: system_top_level.DRAM[1..1]
+            estimator: CactiDRAM
+      - name: system_top_level.shared_glb[1..1]
+        actions:
+          - name: leak
+            energy: 0.00167524
+          - name: write
+            energy: 19.048
+          - name: read
+            energy: 25.2689
+          - name: update
+            energy: 19.048
+        primitive_estimation(s):
+          - name: system_top_level.shared_glb[1..1]
+            estimator: CactiSRAM
+      - name: system_top_level.reg[1..1024]
+        actions:
+          - name: read
+            energy: 1.66966
+          - name: write
+            energy: 3.49161
+          - name: update
+            energy: 3.49161
+          - name: leak
+            energy: 3.53876e-05
+        primitive_estimation(s):
+          - name: storage
+            estimator: CactiSRAM
+      - name: system_top_level.mac[1..1024]
+        actions:
+          - name: compute
+            energy: 8.28733
+        primitive_estimation(s):
+          - name: adder
+            estimator: Library
+          - name: multiplier
+            estimator: Library

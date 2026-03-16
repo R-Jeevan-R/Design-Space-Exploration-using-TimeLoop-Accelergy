@@ -1,0 +1,276 @@
+dumped_by_timeloop_front_end: true
+architecture:
+    version: '0.4'
+    subtree:
+      - name: system_top_level
+        attributes:
+            version: '0.4'
+            technology: "45nm"
+            global_cycle_seconds: 1e-9
+            DATAWIDTH: 16
+            ARRAY_X: 16
+            ARRAY_Y: 16
+            has_power_gating: false
+            power_gated_at: null
+        local:
+          - name: DRAM[1..1]
+            class: DRAM
+            attributes:
+                type: "LPDDR4"
+                width: 64
+                datawidth: 16
+                depth: 1073741824
+                has_power_gating: false
+                n_banks: 2
+                cluster_size: 1
+                reduction_supported: true
+                multiple_buffering: 1
+                min_utilization: 0
+                allow_overbooking: false
+                meshX: 1
+                meshY: 1
+                power_gated_at: null
+            required_actions:
+              - leak
+              - write
+              - read
+              - update
+            enabled: true
+          - name: shared_glb[1..1]
+            class: SRAM
+            attributes:
+                depth: 8192
+                width: 64
+                datawidth: 16
+                has_power_gating: false
+                n_banks: 2
+                cluster_size: 1
+                reduction_supported: true
+                multiple_buffering: 1
+                min_utilization: 0
+                allow_overbooking: false
+                meshX: 1
+                meshY: 1
+                power_gated_at: null
+                technology: "45nm"
+            required_actions:
+              - leak
+              - write
+              - read
+              - update
+            enabled: true
+          - name: inter_PE_spatial[1..1]
+            class: dummy_storage
+            attributes:
+                width: 1
+                depth: 1
+                datawidth: 1
+                technology: -1
+                has_power_gating: false
+                n_banks: 2
+                cluster_size: 1
+                reduction_supported: true
+                multiple_buffering: 1
+                min_utilization: 0
+                allow_overbooking: false
+                meshX: 1
+                meshY: 1
+                power_gated_at: null
+            enabled: true
+          - name: reg[1..64]
+            class: SRAM
+            subclass: register_file
+            attributes:
+                depth: 256
+                width: 64
+                datawidth: 16
+                has_power_gating: false
+                n_banks: 2
+                cluster_size: 1
+                reduction_supported: true
+                multiple_buffering: 1
+                min_utilization: 0
+                allow_overbooking: false
+                meshX: 8
+                meshY: 8
+                power_gated_at: null
+                technology: "45nm"
+            required_actions:
+              - leak
+              - write
+              - read
+              - update
+            enabled: true
+          - name: mac[1..64]
+            class: intmac
+            attributes:
+                multiplier_width: 16
+                adder_width: 32
+                has_power_gating: false
+                meshX: 8
+                meshY: 8
+                power_gated_at: null
+                technology: "45nm"
+            required_actions:
+              - compute
+            enabled: true
+architecture_constraints:
+    targets:
+      - type: temporal
+        permutation: M
+        target: DRAM
+      - keep:
+          - A
+          - Z
+        bypass:
+          - B
+        type: bypass
+        target: shared_glb
+      - type: temporal
+        permutation: M
+        target: shared_glb
+      - type: spatial
+        permutation: MNK
+        split: 1
+        target: inter_PE_spatial
+      - factors: M=1,N=1,K=1
+        permutation: MNK
+        type: temporal
+        target: inter_PE_spatial
+      - bypass:
+          - A
+          - B
+          - Z
+        type: bypass
+        target: inter_PE_spatial
+      - keep:
+          - B
+        bypass:
+          - A
+          - Z
+        type: bypass
+        target: reg
+      - type: temporal
+        permutation: M
+        target: reg
+problem:
+    version: '0.4'
+    shape:
+        name: "GQA_Decode_SV"
+        dimensions:
+          - M
+          - N
+          - K
+        data_spaces:
+          - name: A
+            projection:
+              -   -   - M
+              -   -   - K
+            read_write: false
+          - name: B
+            projection:
+              -   -   - K
+              -   -   - N
+            read_write: false
+          - name: Z
+            projection:
+              -   -   - M
+              -   -   - N
+            read_write: true
+        coefficients: []
+    instance:
+        M: 1
+        N: 128
+        K: 512
+        densities: {}
+compound_components:
+    version: '0.4'
+    classes:
+      - name: intmac
+        attributes:
+            multiplier_width: "must_specify"
+            adder_width: "must_specify"
+        subcomponents:
+          - name: adder
+            class: aladdin_adder
+            attributes:
+                width: adder_width
+          - name: multiplier
+            class: aladdin_multiplier
+            attributes:
+                width: multiplier_width
+        actions:
+          - name: compute
+            subcomponents:
+              - name: adder
+                actions:
+                  - name: add
+              - name: multiplier
+                actions:
+                  - name: multiply
+      - name: register_file
+        attributes:
+            depth: "must_specify"
+            width: "must_specify"
+            datawidth: "must_specify"
+        subcomponents:
+          - name: storage
+            class: SRAM
+            attributes:
+                depth: depth
+                width: width
+                datawidth: datawidth
+        actions:
+          - name: read
+            subcomponents:
+              - name: storage
+                actions:
+                  - name: read
+          - name: write
+            subcomponents:
+              - name: storage
+                actions:
+                  - name: write
+          - name: update
+            subcomponents:
+              - name: storage
+                actions:
+                  - name: write
+          - name: leak
+            subcomponents:
+              - name: storage
+                actions:
+                  - name: leak
+mapping: []
+mapper:
+    optimization_metrics:
+      - edp
+    version: '0.4'
+    live_status: false
+    num_threads: 8
+    timeout: 10000
+    victory_condition: 500
+    algorithm: random
+    diagnostics: false
+    out_prefix: timeloop-mapper
+    optimization_metric: []
+    search_size: null
+    sync_interval: null
+    log_interval: 1
+    log_oaves: false
+    log_oaves_mappings: false
+    log_stats: false
+    log_suboptimal: false
+    penalize_consecutive_bypass_fails: false
+    emit_whoop_nest: false
+    max_temporal_loops_in_a_mapping: -1
+    filter_revisits: false
+    max_permutations_per_if_visit: 16
+mapspace:
+    version: '0.4'
+    template: ruby
+globals:
+    version: '0.4'
+    environment_variables: {}
+    expression_custom_functions: []
+    accelergy_plug_ins: []
