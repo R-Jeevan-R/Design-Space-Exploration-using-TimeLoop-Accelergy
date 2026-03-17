@@ -50,49 +50,6 @@ python sweeps/joint_dse_sweep.py --threads 4
 # Results → results/dse_sweep/full_dse_results.csv
 ```
 
-## Recommended Setup: Run Everything on Remote Ubuntu
-
-Use your Mac only for SSH access/monitoring, and execute all runs on Ubuntu.
-
-```bash
-# 0) On Ubuntu: install Docker + compose plugin + tmux
-sudo apt update
-sudo apt install -y docker.io docker-compose-plugin tmux git
-sudo usermod -aG docker "$USER"
-newgrp docker
-
-# 1) Clone your repo on Ubuntu
-git clone <your-repo-url>
-cd "SysML Project"
-
-# 2) Start a persistent tmux session so long sweeps survive disconnects
-tmux new -s timeloop
-
-# 3) Start Jupyter container on Ubuntu
-docker compose up -d
-
-# 4) Run full sweep inside the same container
-docker compose exec timeloop python sweeps/joint_dse_sweep.py --threads 4
-
-# 5) Detach from tmux safely (project keeps running)
-# Press: Ctrl+b then d
-```
-
-From your Mac browser, open:
-
-```text
-http://<ubuntu-host-or-ip>:8888
-```
-
-### Image Tag Notes (Important)
-
-- `docker-compose.yml` defaults to `timeloopaccelergy/timeloop-accelergy-pytorch:latest` (works for typical Ubuntu x86_64).
-- If you intentionally run on Apple Silicon locally, override with:
-
-```bash
-TIMELOOP_IMAGE=timeloopaccelergy/timeloop-accelergy-pytorch:latest-arm64 docker compose up -d
-```
-
 ## Project Structure
 
 ```
