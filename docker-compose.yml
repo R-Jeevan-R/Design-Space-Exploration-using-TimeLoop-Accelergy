@@ -2,8 +2,7 @@ version: "3.8"
 
 services:
   timeloop:
-    image: timeloopaccelergy/timeloop-accelergy-pytorch:latest-arm64
-    platform: linux/arm64   # Native ARM64 for Apple Silicon
+    image: ${TIMELOOP_IMAGE:-timeloopaccelergy/timeloop-accelergy-pytorch:latest}
     container_name: timeloop-gqa
     ports:
       - "8888:8888"
