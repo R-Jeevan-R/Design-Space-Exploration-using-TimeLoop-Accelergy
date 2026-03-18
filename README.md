@@ -36,18 +36,23 @@ Weight-Stationary systolic array
 
 ```bash
 # 1. Start the Timeloop/Accelergy container
-docker run -it --rm \
-  -v "$(pwd)/workspace:/home/workspace" \
-  -p 8888:8888 \
-  timeloopaccelergy/timeloop-accelergy-pytorch:latest
+docker compose up -d
 
 # 2. Inside the container – run the baseline notebook
-jupyter lab --ip=0.0.0.0 --no-browser --allow-root
-# Open http://localhost:8888 → notebooks/01_baseline_experiment.ipynb
+docker compose exec timeloop bash
+# Open http://localhost:8888 → notebooks/01_baseline_experiment.ipynb (Jupyter auto-starts)
 
 # 3. Run the full 720-config joint DSE sweep
 python sweeps/joint_dse_sweep.py --threads 4
 # Results → results/dse_sweep/full_dse_results.csv
+```
+
+Tag note:
+- Default in compose is Apple Silicon (Mac): `latest-arm64`
+- Optional override for Ubuntu x86_64:
+
+```bash
+TIMELOOP_IMAGE=timeloopaccelergy/timeloop-accelergy-pytorch:latest-amd64 docker compose up -d
 ```
 
 ## Project Structure

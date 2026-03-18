@@ -1,0 +1,32 @@
+# OS/editor noise
+.DS_Store
+**/.ipynb_checkpoints/
+
+# Local runtime caches inside workspace mount
+workspace/.cache/
+workspace/.config/
+workspace/.ipython/
+workspace/.jupyter/
+workspace/.local/
+
+# Generated Timeloop/Accelergy outputs (raw artifacts)
+workspace/results/**/parsed-processed-input.yaml
+workspace/results/**/arch_df*.yaml
+workspace/results/**/timeloop-mapper.ART.yaml
+workspace/results/**/timeloop-mapper.ART_summary.yaml
+workspace/results/**/timeloop-mapper.ERT.yaml
+workspace/results/**/timeloop-mapper.ERT_summary.yaml
+workspace/results/**/timeloop-mapper.accelergy.log
+workspace/results/**/timeloop-mapper.flattened_architecture.yaml
+workspace/results/**/timeloop-mapper.map+stats.xml
+workspace/results/**/timeloop-mapper.map.cpp
+workspace/results/**/timeloop-mapper.map.tensella.txt
+workspace/results/**/timeloop-mapper.map.txt
+workspace/results/**/timeloop-mapper.map.yaml
+workspace/results/**/timeloop-mapper.orojenesis.csv
+workspace/results/**/timeloop-mapper.stats.txt
+
+# Keep compact/shareable outputs
+!workspace/results/dse_sweep/full_dse_results.csv
+!workspace/results/*.png
+!workspace/results/.gitkeep
