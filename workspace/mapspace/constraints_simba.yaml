@@ -1,0 +1,6 @@
+# SIMBA-like mapspace
+# Dataspace constraints live in the arch file per-component.
+# Ruby template lets the mapper explore temporal tiling freely.
+mapspace:
+  version: 0.4
+  template: ruby

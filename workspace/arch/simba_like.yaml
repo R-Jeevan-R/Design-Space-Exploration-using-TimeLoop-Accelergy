@@ -1,0 +1,106 @@
+architecture:
+  version: 0.4
+  nodes:
+
+  - !Container
+    name: System
+    attributes:
+      technology: "45nm"
+
+  - !Component
+    name: DRAM
+    class: DRAM
+    attributes:
+      type: "LPDDR4"
+      width: 64
+      datawidth: DATAWIDTH
+      depth: 1073741824
+
+  - !Component
+    name: GlobalBuffer
+    class: SRAM
+    attributes:
+      depth: 32768
+      width: 64
+      datawidth: DATAWIDTH
+    constraints:
+      dataspace: {keep: [A, Z], bypass: [B]}
+
+  - !Container
+    name: PE
+    spatial: {meshX: 16}
+    constraints:
+      spatial:
+        factors: [K=1, N=1]
+        permutation: [M, K, N]
+
+  - !Component
+    name: PEInputBuffer
+    class: SRAM
+    subclass: register_file
+    attributes:
+      depth: 8192
+      width: 64
+      datawidth: DATAWIDTH
+    constraints:
+      dataspace: {keep: [A], bypass: [B, Z]}
+
+  - !Container
+    name: distributed_buffers
+    spatial: {meshY: 4}
+    constraints:
+      spatial:
+        factors: [K=1, N=1]
+        permutation: [M, K, N]
+
+  - !Parallel
+    nodes:
+    - !Component
+      name: PEWeightBuffer
+      class: SRAM
+      subclass: register_file
+      attributes:
+        depth: 4096
+        width: 64
+        datawidth: DATAWIDTH
+      constraints:
+        dataspace: {keep: [B], bypass: [A, Z]}
+
+    - !Component
+      name: PEAccuBuffer
+      class: SRAM
+      subclass: register_file
+      attributes:
+        depth: 128
+        width: 64
+        datawidth: DATAWIDTH
+      constraints:
+        dataspace: {keep: [Z], bypass: [A, B]}
+
+    - !Nothing {constraints: {dataspace: {keep: [A]}}}
+
+  - !Container
+    name: reg_mac
+    spatial: {meshY: 4}
+    constraints:
+      spatial:
+        factors: [M=1, N=1]
+        permutation: [K, M, N]
+
+  - !Component
+    name: PEWeightRegs
+    class: SRAM
+    subclass: register_file
+    attributes:
+      depth: 64
+      width: 64
+      datawidth: DATAWIDTH
+    constraints:
+      dataspace: {keep: [B], bypass: [A, Z]}
+
+  - !Component
+    name: LMAC
+    class: intmac
+    attributes:
+      multiplier_width: DATAWIDTH
+      adder_width: DATAWIDTH * 2
