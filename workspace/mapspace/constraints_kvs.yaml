@@ -1,0 +1,8 @@
+# Timeloop v4 mapspace placeholder for KV-stationary experiments.
+#
+# Decode-phase KV-stationary behavior is enforced in generated architecture
+# dataspace constraints (joint_dse_sweep.py), because v4 mapspace templates do
+# not support explicit dataspace-level constraint lists here.
+mapspace:
+  version: 0.4
+  template: ruby

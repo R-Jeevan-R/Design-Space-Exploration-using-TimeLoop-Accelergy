@@ -1,40 +1,38 @@
 #!/usr/bin/env python3
 """
-Joint Prefill-Decode Design Space Exploration
-==============================================
+Joint prefill-decode Design Space Exploration (DSE)
+===================================================
 LLaMA-3-8B GQA attention on an edge systolic array.
 
-Hypothesis
-----------
-Prefill (M=512) is compute-bound; decode (M=1) is memory-bound.
-These two phases have OPPOSITE hardware requirements.
-This sweep finds the Pareto-optimal configurations that minimise
-the combined inference cost across both phases.
+Prefill (large M) is compute-heavy, while decode (M=1) is memory-heavy.
+This sweep searches for hardware points that balance both phases jointly.
 
-Design space  (720 Timeloop runs)
-----------------------------------
-  dataflows    : WS, OS, IS                       → 3
-  array_shapes : 8×8, 16×16, 8×32, 32×8, 32×32  → 5
-  l1_sizes     : 256, 512, 1024, 2048  B          → 4
-  l2_sizes     : 64, 128, 256, 512, 1024, 2048 KB → 6
-  phases       : prefill + decode (QK + SV)        → ×2 per config
+Design space (960 Timeloop runs by default)
+-------------------------------------------
+    dataflows    : WS, OS, IS, KVS                   -> 4
+    array_shapes : 8x8, 16x16, 8x32, 32x8, 32x32    -> 5
+    l1_sizes     : 256, 512, 1024, 2048 B           -> 4
+    l2_sizes     : 64, 128, 256, 512, 1024, 2048 KB -> 6
+    kernels      : prefill_qk, prefill_sv, decode_qk, decode_sv
 
-Combined cost (one attention layer, Hkv=8 groups, 512 decode steps)
----------------------------------------------------------------------
-  total_energy = (E_prefill_qk + E_prefill_sv + \
-                  (E_decode_qk + E_decode_sv) * NUM_DECODE_STEPS) * NUM_GROUPS
-  total_cycles = (T_prefill_qk + T_prefill_sv + \
-                  (T_decode_qk + T_decode_sv) * NUM_DECODE_STEPS)
-  edap         = total_energy × total_cycles × area
+Decode modeling
+---------------
+Two decode accounting modes are supported:
+    fixed:
+        Reuse one decode Timeloop run and multiply by decode_steps.
+    growth:
+        Model KV cache growth over decode by scaling decode energy/cycles
+        linearly with token length L over the arithmetic sequence
+        [decode_start_len, ..., decode_end_len].
 
-Usage (inside Docker container)
---------------------------------
-  cd /home/workspace
-  python sweeps/joint_dse_sweep.py [--threads N] [--output results/dse.csv]
+Usage (inside Docker)
+---------------------
+    cd /home/workspace
+    python sweeps/joint_dse_sweep.py --threads 4
+    python sweeps/joint_dse_sweep.py --decode-model growth --decode-start-len 512 --decode-steps 512
 """
 
 import argparse
-import copy
 import csv
 import itertools
 import os
@@ -82,15 +80,17 @@ NUM_GROUPS       = 8    # Hkv  (number of KV heads)
 NUM_DECODE_STEPS = 512  # decode steps to amortise over
 
 # ── Design space ───────────────────────────────────────────────────────
-DATAFLOWS    = ["WS", "OS", "IS"]
+DATAFLOWS    = ["WS", "OS", "IS", "KVS"]
 ARRAY_SHAPES = [(8, 8), (16, 16), (8, 32), (32, 8), (32, 32)]
 L1_SIZES_B   = [256, 512, 1024, 2048]           # bytes per PE
 L2_SIZES_KB  = [64, 128, 256, 512, 1024, 2048]  # kilobytes
 
-PROBLEM_PAIRS = [
-    ("prefill_qk", "prefill_sv"),
-    ("decode_qk",  "decode_sv"),
-]
+KERNEL_FILES = {
+    "prefill_qk": "prefill_qk.yaml",
+    "prefill_sv": "prefill_sv.yaml",
+    "decode_qk": "decode_qk.yaml",
+    "decode_sv": "decode_sv.yaml",
+}
 
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -102,13 +102,19 @@ def _bytes_to_depth(size_bytes: int) -> int:
     return size_bytes // 8
 
 
-def _dataflow_dataspace_constraints(dataflow: str) -> tuple[dict, dict]:
-    """Return (shared_glb, reg) dataspace keep/bypass constraints for a dataflow.
+def _dataflow_dataspace_constraints(dataflow: str, kernel_name: str) -> tuple[dict, dict]:
+    """Return (shared_glb, reg) dataspace keep/bypass constraints.
 
-    We intentionally keep all dataspaces in GLB so L2 size remains an active
-    sweep dimension. Dataflow behavior is enforced at the PE register level.
+    L2 sweep sensitivity is preserved by default by keeping all dataspaces in GLB.
+    Dataflow behavior is primarily expressed at the PE register level.
+
+    KVS (KV-stationary) is decode-aware:
+        - decode kernels: favor B (KV cache) residency at GLB
+        - prefill kernels: fallback to WS-like behavior
     """
     df = dataflow.upper()
+    is_decode = kernel_name.startswith("decode_")
+
     glb = {"keep": ["A", "B", "Z"], "bypass": []}
     if df == "WS":
         # Weights stationary in reg
@@ -119,87 +125,125 @@ def _dataflow_dataspace_constraints(dataflow: str) -> tuple[dict, dict]:
     elif df == "IS":
         # Inputs stationary in reg
         reg = {"keep": ["A"], "bypass": ["B", "Z"]}
+    elif df == "KVS":
+        if is_decode:
+            # Decode-focused: bias KV cache (B) to remain in shared GLB.
+            glb = {"keep": ["B", "Z"], "bypass": ["A"]}
+            reg = {"keep": ["Z"], "bypass": ["A", "B"]}
+        else:
+            # Prefill fallback: WS-like behavior.
+            reg = {"keep": ["B"], "bypass": ["A", "Z"]}
     else:
         raise ValueError(f"Unsupported dataflow: {dataflow}")
     return glb, reg
 
 
 def generate_arch_yaml(mesh_x: int, mesh_y: int,
-                                             l1_bytes: int, l2_bytes: int,
-                                             dataflow: str) -> str:
-        """Return a Timeloop v0.4 architecture YAML string for the given parameters."""
-        l1_depth = _bytes_to_depth(l1_bytes)
-        l2_depth = _bytes_to_depth(l2_bytes)
-        glb_ds, reg_ds = _dataflow_dataspace_constraints(dataflow)
+                       l1_bytes: int, l2_bytes: int,
+                       dataflow: str, kernel_name: str) -> str:
+    """Return a Timeloop v0.4 architecture YAML string for one kernel run."""
+    l1_depth = _bytes_to_depth(l1_bytes)
+    l2_depth = _bytes_to_depth(l2_bytes)
+    glb_ds, reg_ds = _dataflow_dataspace_constraints(dataflow, kernel_name)
 
-        glb_keep = ", ".join(glb_ds["keep"])
-        glb_bypass = ", ".join(glb_ds["bypass"])
-        reg_keep = ", ".join(reg_ds["keep"])
-        reg_bypass = ", ".join(reg_ds["bypass"])
+    glb_keep = ", ".join(glb_ds["keep"])
+    glb_bypass = ", ".join(glb_ds["bypass"])
+    reg_keep = ", ".join(reg_ds["keep"])
+    reg_bypass = ", ".join(reg_ds["bypass"])
 
-        return textwrap.dedent(
-                f"""\
-                architecture:
-                    version: 0.4
-                    nodes:
-                        - !Container
-                            name: system
+    return textwrap.dedent(
+        f"""\
+        architecture:
+            version: 0.4
+            nodes:
+                - !Container
+                    name: system
 
-                        - !Component
-                            name: DRAM
-                            class: DRAM
-                            attributes:
-                                type: "LPDDR4"
-                                width: 64
-                                datawidth: DATAWIDTH
-                                depth: 1073741824
+                - !Component
+                    name: DRAM
+                    class: DRAM
+                    attributes:
+                        type: "LPDDR4"
+                        width: 64
+                        datawidth: DATAWIDTH
+                        depth: 1073741824
 
-                        - !Container
-                            name: chip
-                            attributes:
-                                technology: "45nm"
+                - !Container
+                    name: chip
+                    attributes:
+                        technology: "45nm"
 
-                        - !Component
-                            name: shared_glb
-                            class: SRAM
-                            attributes:
-                                depth: {l2_depth}
-                                width: 64
-                                datawidth: DATAWIDTH
-                            constraints:
-                                dataspace:
-                                    keep: [{glb_keep}]
-                                    bypass: [{glb_bypass}]
+                - !Component
+                    name: shared_glb
+                    class: SRAM
+                    attributes:
+                        depth: {l2_depth}
+                        width: 64
+                        datawidth: DATAWIDTH
+                    constraints:
+                        dataspace:
+                            keep: [{glb_keep}]
+                            bypass: [{glb_bypass}]
 
-                        - !Container
-                            name: PE
-                            spatial: {{meshX: {mesh_x}, meshY: {mesh_y}}}
-                            constraints:
-                                spatial:
-                                    permutation: [M, N, K]
-                                    split: 1
+                - !Container
+                    name: PE
+                    spatial: {{meshX: {mesh_x}, meshY: {mesh_y}}}
+                    constraints:
+                        spatial:
+                            permutation: [M, N, K]
+                            split: 1
 
-                        - !Component
-                            name: reg
-                            class: SRAM
-                            subclass: register_file
-                            attributes:
-                                depth: {l1_depth}
-                                width: 64
-                                datawidth: DATAWIDTH
-                            constraints:
-                                dataspace:
-                                    keep: [{reg_keep}]
-                                    bypass: [{reg_bypass}]
+                - !Component
+                    name: reg
+                    class: SRAM
+                    subclass: register_file
+                    attributes:
+                        depth: {l1_depth}
+                        width: 64
+                        datawidth: DATAWIDTH
+                    constraints:
+                        dataspace:
+                            keep: [{reg_keep}]
+                            bypass: [{reg_bypass}]
 
-                        - !Component
-                            name: mac
-                            class: intmac
-                            attributes:
-                                multiplier_width: DATAWIDTH
-                                adder_width: DATAWIDTH * 2
-                """
-        )
+                - !Component
+                    name: mac
+                    class: intmac
+                    attributes:
+                        multiplier_width: DATAWIDTH
+                        adder_width: DATAWIDTH * 2
+        """
+    )
+
+
+def _load_problem_instance(problem_path: Path) -> dict:
+    data = yaml.safe_load(problem_path.read_text())
+    return data.get("problem", {}).get("instance", {})
+
+
+def _decode_length_from_instance(kernel_name: str, instance: dict) -> int:
+    """Return decode token length dimension for one decode kernel.
+
+    decode_qk length maps to N, decode_sv length maps to K.
+    """
+    if kernel_name == "decode_qk":
+        return int(instance["N"])
+    if kernel_name == "decode_sv":
+        return int(instance["K"])
+    raise ValueError(f"Unsupported decode kernel for length lookup: {kernel_name}")
+
+
+def _decode_growth_factor(start_len: int, end_len: int, steps: int, base_len: int) -> float:
+    if steps <= 0:
+        return 0.0
+    if base_len <= 0:
+        raise ValueError("base_len must be > 0")
+    if end_len < start_len:
+        raise ValueError(f"decode_end_len ({end_len}) must be >= decode_start_len ({start_len})")
+
+    # Exact arithmetic-series total token length, scaled against base-length run.
+    token_len_sum = steps * (start_len + end_len) / 2.0
+    return token_len_sum / float(base_len)
 
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -289,34 +333,39 @@ def _run_config(config: dict) -> dict | None:
     mesh_y   = config["mesh_y"]
     l1_bytes = config["l1_bytes"]
     l2_bytes = config["l2_bytes"]
+    decode_model = config["decode_model"]
+    decode_steps = config["decode_steps"]
+    decode_start_len = config["decode_start_len"]
+    decode_end_len = config["decode_end_len"]
 
     tag = (f"df{df}_pe{mesh_x}x{mesh_y}"
            f"_l1={l1_bytes}B_l2={l2_bytes // 1024}KB")
     run_root = RESULTS_ROOT / tag
     run_root.mkdir(parents=True, exist_ok=True)
 
-    # Write the generated arch YAML
-    arch_data = generate_arch_yaml(mesh_x, mesh_y, l1_bytes, l2_bytes, df)
-    # Use a unique filename to avoid collisions across parallel workers.
-    arch_path = run_root / f"arch_{tag}.yaml"
-    with open(arch_path, "w") as f:
-        f.write(arch_data)
-
-    # v4 mapspace only accepts a template string, so explicit WS/OS/IS behavior
-    # is enforced in generated architecture dataspace constraints.
-    constraints_file = "constraints_ws.yaml"
-
-    kernels = {
-        "prefill_qk": "prefill_qk.yaml",
-        "prefill_sv": "prefill_sv.yaml",
-        "decode_qk":  "decode_qk.yaml",
-        "decode_sv":  "decode_sv.yaml",
+    constraints_by_df = {
+        "WS": "constraints_ws.yaml",
+        "OS": "constraints_os.yaml",
+        "IS": "constraints_is.yaml",
+        "KVS": "constraints_kvs.yaml",
     }
+    constraints_file = constraints_by_df[df]
 
     stats = {}
-    for kernel_name, problem_file in kernels.items():
+    decode_base_len = {}
+    for kernel_name, problem_file in KERNEL_FILES.items():
         out_dir = run_root / kernel_name
         out_dir.mkdir(parents=True, exist_ok=True)
+
+        # Generate one architecture per kernel to allow decode-aware KVS behavior.
+        arch_data = generate_arch_yaml(mesh_x, mesh_y, l1_bytes, l2_bytes, df, kernel_name)
+        arch_path = run_root / f"arch_{tag}_{kernel_name}.yaml"
+        with open(arch_path, "w") as f:
+            f.write(arch_data)
+
+        if kernel_name.startswith("decode_"):
+            instance = _load_problem_instance(WORKLOAD_DIR / problem_file)
+            decode_base_len[kernel_name] = _decode_length_from_instance(kernel_name, instance)
 
         ok = _run_timeloop(arch_path, problem_file, constraints_file, out_dir)
         if not ok:
@@ -330,16 +379,41 @@ def _run_config(config: dict) -> dict | None:
             print(f"  [INCOMPLETE] {tag} / {name} – missing stats")
             return None
 
-    # ── Compute combined inference cost ──────────────────────
+    # Compute combined inference cost.
     # Per single GQA group, per attention layer:
-    #   prefill once + NUM_DECODE_STEPS × decode
+    #   prefill once + decode aggregate (fixed or growth model)
     E_prefill = stats["prefill_qk"]["energy_pJ"] + stats["prefill_sv"]["energy_pJ"]
-    E_decode  = stats["decode_qk"]["energy_pJ"]  + stats["decode_sv"]["energy_pJ"]
     T_prefill = stats["prefill_qk"]["cycles"]     + stats["prefill_sv"]["cycles"]
-    T_decode  = stats["decode_qk"]["cycles"]      + stats["decode_sv"]["cycles"]
 
-    total_energy = (E_prefill + E_decode * NUM_DECODE_STEPS) * NUM_GROUPS
-    total_cycles = T_prefill + T_decode * NUM_DECODE_STEPS
+    E_decode_step_qk = stats["decode_qk"]["energy_pJ"]
+    E_decode_step_sv = stats["decode_sv"]["energy_pJ"]
+    T_decode_step_qk = stats["decode_qk"]["cycles"]
+    T_decode_step_sv = stats["decode_sv"]["cycles"]
+
+    if decode_model == "fixed":
+        decode_factor_qk = float(decode_steps)
+        decode_factor_sv = float(decode_steps)
+    elif decode_model == "growth":
+        decode_factor_qk = _decode_growth_factor(
+            start_len=decode_start_len,
+            end_len=decode_end_len,
+            steps=decode_steps,
+            base_len=decode_base_len["decode_qk"],
+        )
+        decode_factor_sv = _decode_growth_factor(
+            start_len=decode_start_len,
+            end_len=decode_end_len,
+            steps=decode_steps,
+            base_len=decode_base_len["decode_sv"],
+        )
+    else:
+        raise ValueError(f"Unsupported decode model: {decode_model}")
+
+    E_decode_total = E_decode_step_qk * decode_factor_qk + E_decode_step_sv * decode_factor_sv
+    T_decode_total = T_decode_step_qk * decode_factor_qk + T_decode_step_sv * decode_factor_sv
+
+    total_energy = (E_prefill + E_decode_total) * NUM_GROUPS
+    total_cycles = T_prefill + T_decode_total
     area_mm2     = stats["prefill_qk"].get("area_mm2") or 0.0
     edap         = total_energy * total_cycles * area_mm2
 
@@ -353,21 +427,31 @@ def _run_config(config: dict) -> dict | None:
         # Per-kernel energy (pJ, one GQA group)
         "E_prefill_qk":   stats["prefill_qk"]["energy_pJ"],
         "E_prefill_sv":   stats["prefill_sv"]["energy_pJ"],
-        "E_decode_qk":    stats["decode_qk"]["energy_pJ"],
-        "E_decode_sv":    stats["decode_sv"]["energy_pJ"],
+        "E_decode_qk":    E_decode_step_qk,
+        "E_decode_sv":    E_decode_step_sv,
         # Per-kernel cycles (one GQA group)
         "T_prefill_qk":   stats["prefill_qk"]["cycles"],
         "T_prefill_sv":   stats["prefill_sv"]["cycles"],
-        "T_decode_qk":    stats["decode_qk"]["cycles"],
-        "T_decode_sv":    stats["decode_sv"]["cycles"],
+        "T_decode_qk":    T_decode_step_qk,
+        "T_decode_sv":    T_decode_step_sv,
         # Utilisation
         "util_prefill_qk": stats["prefill_qk"].get("utilization", 0.0),
         "util_decode_qk":  stats["decode_qk"].get("utilization", 0.0),
+        # Decode model metadata
+        "decode_model": decode_model,
+        "decode_steps": decode_steps,
+        "decode_start_len": decode_start_len,
+        "decode_end_len": decode_end_len,
+        "decode_len_sum": decode_steps * (decode_start_len + decode_end_len) / 2.0,
+        "decode_factor_qk": decode_factor_qk,
+        "decode_factor_sv": decode_factor_sv,
         # Derived combined metrics
         "E_prefill_total":  E_prefill,
-        "E_decode_total":   E_decode,
+        "E_decode_step_total": E_decode_step_qk + E_decode_step_sv,
+        "E_decode_total":   E_decode_total,
         "T_prefill_total":  T_prefill,
-        "T_decode_total":   T_decode,
+        "T_decode_step_total": T_decode_step_qk + T_decode_step_sv,
+        "T_decode_total":   T_decode_total,
         "total_energy_pJ":  total_energy,
         "total_cycles":     total_cycles,
         "area_mm2":         area_mm2,
@@ -438,7 +522,11 @@ def _run_timeloop_subprocess(arch_path: Path, problem_file: str,
 # Main sweep
 # ══════════════════════════════════════════════════════════════════════════
 
-def build_configs() -> list[dict]:
+def build_configs_with_decode_model(
+        decode_model: str,
+        decode_steps: int,
+        decode_start_len: int,
+        decode_end_len: int) -> list[dict]:
     configs = []
     for df, shape, l1_B, l2_KB in itertools.product(
             DATAFLOWS, ARRAY_SHAPES, L1_SIZES_B, L2_SIZES_KB):
@@ -448,11 +536,20 @@ def build_configs() -> list[dict]:
             "mesh_y":   shape[1],
             "l1_bytes": l1_B,
             "l2_bytes": l2_KB * 1024,
+            "decode_model": decode_model,
+            "decode_steps": decode_steps,
+            "decode_start_len": decode_start_len,
+            "decode_end_len": decode_end_len,
         })
     return configs
 
 
-def run_sweep(num_threads: int = 1) -> list[dict]:
+def run_sweep(
+    num_threads: int = 1,
+    decode_model: str = "growth",
+    decode_steps: int = NUM_DECODE_STEPS,
+    decode_start_len: int = 512,
+    decode_end_len: int | None = None) -> list[dict]:
     if not TOP_JINJA.exists():
         raise RuntimeError(
             f"Could not find top-level spec at {TOP_JINJA}. "
@@ -465,14 +562,33 @@ def run_sweep(num_threads: int = 1) -> list[dict]:
             "Run this script inside the Timeloop Docker container (recommended)."
         )
 
-    configs = build_configs()
+    if decode_end_len is None:
+        decode_end_len = decode_start_len + decode_steps - 1
+    if decode_end_len < decode_start_len:
+        raise ValueError("decode_end_len must be >= decode_start_len")
+    if decode_steps <= 0:
+        raise ValueError("decode_steps must be > 0")
+
+    decode_model = decode_model.lower()
+    if decode_model not in {"fixed", "growth"}:
+        raise ValueError("decode_model must be one of: fixed, growth")
+
+    configs = build_configs_with_decode_model(
+        decode_model=decode_model,
+        decode_steps=decode_steps,
+        decode_start_len=decode_start_len,
+        decode_end_len=decode_end_len,
+    )
     total   = len(configs)
     print(f"\nJoint DSE Sweep — {total} configurations")
     print(f"  Dataflows  : {DATAFLOWS}")
     print(f"  PE shapes  : {ARRAY_SHAPES}")
     print(f"  L1 sizes   : {L1_SIZES_B} B")
     print(f"  L2 sizes   : {L2_SIZES_KB} KB")
-    print(f"  Decode steps: {NUM_DECODE_STEPS}  |  KV groups: {NUM_GROUPS}")
+    print(f"  Decode model: {decode_model}")
+    print(f"  Decode steps: {decode_steps}")
+    print(f"  Decode len range: [{decode_start_len}, {decode_end_len}]")
+    print(f"  KV groups: {NUM_GROUPS}")
     print(f"  Workspace  : {WORKSPACE}")
     print(f"  Output dir : {RESULTS_ROOT}\n")
 
@@ -556,12 +672,30 @@ def main():
         "--threads", type=int, default=1,
         help="Parallel worker processes (default: 1)")
     parser.add_argument(
+        "--decode-model", type=str, default="growth", choices=["fixed", "growth"],
+        help="Decode accounting model: fixed or growth (default: growth)")
+    parser.add_argument(
+        "--decode-steps", type=int, default=NUM_DECODE_STEPS,
+        help="Number of decode tokens to aggregate (default: 512)")
+    parser.add_argument(
+        "--decode-start-len", type=int, default=512,
+        help="Starting KV length for growth model (default: 512)")
+    parser.add_argument(
+        "--decode-end-len", type=int, default=None,
+        help="Final KV length for growth model (default: start + steps - 1)")
+    parser.add_argument(
         "--output", type=str,
         default=str(RESULTS_ROOT / "full_dse_results.csv"),
         help="Path for the output CSV")
     args = parser.parse_args()
 
-    results  = run_sweep(num_threads=args.threads)
+    results  = run_sweep(
+        num_threads=args.threads,
+        decode_model=args.decode_model,
+        decode_steps=args.decode_steps,
+        decode_start_len=args.decode_start_len,
+        decode_end_len=args.decode_end_len,
+    )
     csv_path = Path(args.output)
     save_csv(results, csv_path)
     print_top_configs(results)

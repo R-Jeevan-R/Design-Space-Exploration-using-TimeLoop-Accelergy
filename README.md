@@ -42,9 +42,13 @@ docker compose up -d
 docker compose exec timeloop bash
 # Open http://localhost:8888 → notebooks/01_baseline_experiment.ipynb (Jupyter auto-starts)
 
-# 3. Run the full 720-config joint DSE sweep
-python sweeps/joint_dse_sweep.py --threads 4
+# 3. Run the full 960-config joint DSE sweep (decode KV-growth model)
+python sweeps/joint_dse_sweep.py --threads 4 --decode-model growth --decode-start-len 512 --decode-steps 512
 # Results → results/dse_sweep/full_dse_results.csv
+
+# 4. Generate analysis plots from sweep results
+python sweeps/plot_dse_results.py --csv results/dse_sweep/full_dse_results.csv
+# Plots → results/dse_sweep/plots/
 ```
 
 Tag note:
@@ -69,14 +73,16 @@ SysML Project/
     ├── mapspace/
     │   ├── constraints_ws.yaml          ← Weight-Stationary dataflow
     │   ├── constraints_os.yaml          ← Output-Stationary dataflow
-    │   └── constraints_is.yaml          ← Input-Stationary dataflow
+    │   ├── constraints_is.yaml          ← Input-Stationary dataflow
+    │   └── constraints_kvs.yaml         ← KV-Stationary (decode-aware) dataflow
     ├── workloads/
     │   ├── prefill_qk.yaml              ← Prefill Q×K^T  (M=512, N=512, K=128)
     │   ├── decode_qk.yaml               ← Decode  Q×K^T  (M=1,   N=512, K=128)
     │   ├── prefill_sv.yaml              ← Prefill S×V    (M=512, N=128, K=512)
     │   └── decode_sv.yaml               ← Decode  S×V    (M=1,   N=128, K=512)
     ├── sweeps/
-    │   └── joint_dse_sweep.py           ← 720-run joint prefill+decode DSE
+    │   ├── joint_dse_sweep.py           ← 960-run joint prefill+decode DSE
+    │   └── plot_dse_results.py          ← Sweep plot generation
     ├── notebooks/
     │   └── 01_baseline_experiment.ipynb ← Baseline runs + all analysis plots
     ├── results/
@@ -87,11 +93,11 @@ SysML Project/
     └── mapper.yaml                      ← Mapper settings (EDAP, 8 threads)
 ```
 
-## Design Space  (720 Timeloop runs)
+## Design Space  (960 Timeloop runs)
 
 | Axis        | Values                              | Count |
 |-------------|-------------------------------------|-------|
-| Dataflow    | WS, OS, IS                          | 3     |
+| Dataflow    | WS, OS, IS, KVS                     | 4     |
 | Array shape | 8×8, 16×16, 8×32, 32×8, 32×32      | 5     |
 | L1 size     | 256 B, 512 B, 1 KB, 2 KB (per PE)  | 4     |
 | L2 size     | 64–2048 KB                          | 6     |
@@ -119,21 +125,19 @@ SysML Project/
 ## Combined Cost Metric
 
 ```
-total_energy = (E_prefill_qk + E_prefill_sv
-              + (E_decode_qk + E_decode_sv) × 512 decode steps) × 8 KV groups
-total_cycles = T_prefill + T_decode × 512
+total_energy = (E_prefill_total + E_decode_total) × 8 KV groups
+total_cycles = T_prefill_total + T_decode_total
 edap         = total_energy × total_cycles × area_mm²
 ```
-| KV Heads (GQA groups) | 8 |
-| Head dim (d_k) | 128 |
-| Hidden dim | 4096 |
-| Group ratio | 4 Q heads per KV head |
-| Sequence length | variable (explore 512, 1024, 2048) |
+
+Decode aggregation modes:
+- `fixed`: `E_decode_total = E_decode_step_total × decode_steps`
+- `growth`: decode scales with KV length over `[decode_start_len, decode_end_len]`
 
 ## Experiment Plan
 
 1. **Baseline:** Systolic array (output-stationary) running Q×K^T and S×V GEMMs
-2. **Dataflow sweep:** Compare output-stationary, weight-stationary, row-stationary
+2. **Dataflow sweep:** Compare WS, OS, IS, and KVS dataflows
 3. **Memory hierarchy:** Vary scratchpad sizes, number of levels
 4. **NoC topology:** Explore mesh, tree, bus interconnects
 5. **Scaling:** Sweep PE array dimensions (8×8 → 32×32)
