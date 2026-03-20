@@ -1,6 +1,12 @@
 services:
   timeloop:
-    image: ${TIMELOOP_IMAGE:-timeloopaccelergy/timeloop-accelergy-pytorch:latest-arm64}
+    # Default image for Ubuntu/Linux x86_64 hosts.
+    # Override per shell before `docker compose up` when needed:
+    #   Apple Silicon (M1/M2/M3):
+    #     export TIMELOOP_IMAGE=timeloopaccelergy/timeloop-accelergy-pytorch:latest-arm64
+    #   x86_64 (explicit):
+    #     export TIMELOOP_IMAGE=timeloopaccelergy/timeloop-accelergy-pytorch:latest-amd64
+    image: ${TIMELOOP_IMAGE:-timeloopaccelergy/timeloop-accelergy-pytorch:latest-amd64}
     container_name: timeloop-gqa
     ports:
       - "8888:8888"
@@ -8,5 +14,9 @@ services:
       - ./workspace:/home/workspace
     working_dir: /home/workspace
     environment:
+      # Align container workspace user with host user to avoid bind-mount
+      # ownership mismatches (PermissionError on /home/workspace/results/*).
+      USER_UID: ${HOST_UID:-1001}
+      USER_GID: ${HOST_GID:-1001}
       JUPYTER_ENABLE_LAB: "yes"
       JUPYTER_SWITCHES: "--port=8888 --ServerApp.token='' --ServerApp.password='' --IdentityProvider.token=''"

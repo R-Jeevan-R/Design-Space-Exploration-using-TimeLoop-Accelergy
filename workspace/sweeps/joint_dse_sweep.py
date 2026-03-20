@@ -7,29 +7,28 @@ LLaMA-3-8B GQA attention on an edge systolic array.
 Prefill (large M) is compute-heavy, while decode (M=1) is memory-heavy.
 This sweep searches for hardware points that balance both phases jointly.
 
-Design space (960 Timeloop runs by default)
--------------------------------------------
+Design space
+------------
     dataflows    : WS, OS, IS, KVS                   -> 4
     array_shapes : 8x8, 16x16, 8x32, 32x8, 32x32    -> 5
     l1_sizes     : 256, 512, 1024, 2048 B           -> 4
     l2_sizes     : 64, 128, 256, 512, 1024, 2048 KB -> 6
-    kernels      : prefill_qk, prefill_sv, decode_qk, decode_sv
+    base kernels : prefill_qk, prefill_sv            -> 2
+    decode stages: decode_qk/decode_sv at 3 fixed lengths
+
+Default workload count:
+    480 hardware configs × (2 prefill + 3×2 decode-stage runs) = 3840 Timeloop runs.
 
 Decode modeling
 ---------------
-Two decode accounting modes are supported:
-    fixed:
-        Reuse one decode Timeloop run and multiply by decode_steps.
-    growth:
-        Model KV cache growth over decode by scaling decode energy/cycles
-        linearly with token length L over the arithmetic sequence
-        [decode_start_len, ..., decode_end_len].
+Decode is evaluated at 3 fixed KV lengths and aggregated over the full decode
+window using linear interpolation. This keeps baseline and sweep accounting
+consistent while reducing runs compared to per-token simulation.
 
 Usage (inside Docker)
 ---------------------
     cd /home/workspace
     python sweeps/joint_dse_sweep.py --threads 4
-    python sweeps/joint_dse_sweep.py --decode-model growth --decode-start-len 512 --decode-steps 512
 """
 
 import argparse
@@ -78,6 +77,16 @@ WORKLOAD_DIR = WORKSPACE / "workloads"
 # LLaMA-3-8B GQA parameters
 NUM_GROUPS       = 8    # Hkv  (number of KV heads)
 NUM_DECODE_STEPS = 512  # decode steps to amortise over
+
+# Fixed decode stages shared by sweep and baseline notebook.
+# Stages span the decode interpolation window [start_len, end_len].
+DECODE_INTERP_START_LEN = 512
+DECODE_INTERP_STEPS     = NUM_DECODE_STEPS
+DECODE_STAGE_LENGTHS    = [
+    DECODE_INTERP_START_LEN,
+    DECODE_INTERP_START_LEN + DECODE_INTERP_STEPS // 2,
+    DECODE_INTERP_START_LEN + DECODE_INTERP_STEPS - 1,
+]
 
 # ── Design space ───────────────────────────────────────────────────────
 DATAFLOWS    = ["WS", "OS", "IS", "KVS"]
@@ -216,34 +225,65 @@ def generate_arch_yaml(mesh_x: int, mesh_y: int,
     )
 
 
-def _load_problem_instance(problem_path: Path) -> dict:
-    data = yaml.safe_load(problem_path.read_text())
-    return data.get("problem", {}).get("instance", {})
+def _make_decode_stage_workload(kernel_name: str, stage_len: int, run_tag: str) -> str:
+    """Materialize a temporary decode workload YAML with one staged KV length.
 
+    For decode_qk, staged length maps to N.
+    For decode_sv, staged length maps to K.
 
-def _decode_length_from_instance(kernel_name: str, instance: dict) -> int:
-    """Return decode token length dimension for one decode kernel.
-
-    decode_qk length maps to N, decode_sv length maps to K.
+    Returns the temporary workload filename relative to WORKLOAD_DIR.
     """
+    if kernel_name not in {"decode_qk", "decode_sv"}:
+        raise ValueError(f"Unsupported decode kernel for staged workload: {kernel_name}")
+
+    base_path = WORKLOAD_DIR / KERNEL_FILES[kernel_name]
+    data = yaml.safe_load(base_path.read_text())
+    instance = data["problem"]["instance"]
+
     if kernel_name == "decode_qk":
-        return int(instance["N"])
-    if kernel_name == "decode_sv":
-        return int(instance["K"])
-    raise ValueError(f"Unsupported decode kernel for length lookup: {kernel_name}")
+        instance["N"] = int(stage_len)
+    else:
+        instance["K"] = int(stage_len)
+
+    tmp_name = f"_tmp_{run_tag}_{kernel_name}_L{stage_len}.yaml"
+    tmp_path = WORKLOAD_DIR / tmp_name
+    tmp_path.write_text(yaml.safe_dump(data, sort_keys=False))
+    return tmp_name
 
 
-def _decode_growth_factor(start_len: int, end_len: int, steps: int, base_len: int) -> float:
+def _linear_interp(x: float, xs: list[int], ys: list[float]) -> float:
+    """Piecewise-linear interpolation with endpoint clamping."""
+    if len(xs) != len(ys) or not xs:
+        raise ValueError("xs and ys must be non-empty and have same length")
+    if xs != sorted(xs):
+        raise ValueError("xs must be sorted in ascending order")
+
+    if x <= xs[0]:
+        return ys[0]
+    if x >= xs[-1]:
+        return ys[-1]
+
+    for i in range(1, len(xs)):
+        if x <= xs[i]:
+            x0, x1 = xs[i - 1], xs[i]
+            y0, y1 = ys[i - 1], ys[i]
+            if x1 == x0:
+                return y1
+            alpha = (x - x0) / (x1 - x0)
+            return y0 + alpha * (y1 - y0)
+    return ys[-1]
+
+
+def _interpolated_decode_total(stage_lengths: list[int], stage_values: list[float],
+                               start_len: int, steps: int) -> float:
+    """Aggregate decode cost over token lengths using linear interpolation."""
     if steps <= 0:
         return 0.0
-    if base_len <= 0:
-        raise ValueError("base_len must be > 0")
-    if end_len < start_len:
-        raise ValueError(f"decode_end_len ({end_len}) must be >= decode_start_len ({start_len})")
 
-    # Exact arithmetic-series total token length, scaled against base-length run.
-    token_len_sum = steps * (start_len + end_len) / 2.0
-    return token_len_sum / float(base_len)
+    total = 0.0
+    for token_len in range(start_len, start_len + steps):
+        total += _linear_interp(float(token_len), stage_lengths, stage_values)
+    return total
 
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -325,7 +365,12 @@ def parse_result(output_dir: Path) -> dict:
 
 def _run_config(config: dict) -> dict | None:
     """
-    Execute all four Timeloop runs for one (dataflow, shape, l1, l2) config.
+    Execute Timeloop runs for one (dataflow, shape, l1, l2) config.
+
+    Prefill kernels are run once each.
+    Decode kernels are run at 3 fixed stage lengths, then aggregated over the
+    full decode window by linear interpolation.
+
     Returns a result dict or None on failure.
     """
     df       = config["dataflow"]
@@ -333,10 +378,6 @@ def _run_config(config: dict) -> dict | None:
     mesh_y   = config["mesh_y"]
     l1_bytes = config["l1_bytes"]
     l2_bytes = config["l2_bytes"]
-    decode_model = config["decode_model"]
-    decode_steps = config["decode_steps"]
-    decode_start_len = config["decode_start_len"]
-    decode_end_len = config["decode_end_len"]
 
     tag = (f"df{df}_pe{mesh_x}x{mesh_y}"
            f"_l1={l1_bytes}B_l2={l2_bytes // 1024}KB")
@@ -351,9 +392,9 @@ def _run_config(config: dict) -> dict | None:
     }
     constraints_file = constraints_by_df[df]
 
-    stats = {}
-    decode_base_len = {}
-    for kernel_name, problem_file in KERNEL_FILES.items():
+    # ── Prefill runs ─────────────────────────────────────────────────────
+    prefill_stats = {}
+    for kernel_name in ("prefill_qk", "prefill_sv"):
         out_dir = run_root / kernel_name
         out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -363,61 +404,100 @@ def _run_config(config: dict) -> dict | None:
         with open(arch_path, "w") as f:
             f.write(arch_data)
 
-        if kernel_name.startswith("decode_"):
-            instance = _load_problem_instance(WORKLOAD_DIR / problem_file)
-            decode_base_len[kernel_name] = _decode_length_from_instance(kernel_name, instance)
-
-        ok = _run_timeloop(arch_path, problem_file, constraints_file, out_dir)
+        ok = _run_timeloop(arch_path, KERNEL_FILES[kernel_name], constraints_file, out_dir)
         if not ok:
             print(f"  [FAIL] {tag} / {kernel_name}")
             return None
-        stats[kernel_name] = parse_result(out_dir)
+        prefill_stats[kernel_name] = parse_result(out_dir)
 
-    # ── Verify all four kernels produced usable results ──
-    for name, s in stats.items():
+    # ── Decode staged runs ───────────────────────────────────────────────
+    decode_stage_stats = {"decode_qk": {}, "decode_sv": {}}
+    for kernel_name in ("decode_qk", "decode_sv"):
+        # Reuse one generated architecture per decode kernel for all stages.
+        arch_data = generate_arch_yaml(mesh_x, mesh_y, l1_bytes, l2_bytes, df, kernel_name)
+        arch_path = run_root / f"arch_{tag}_{kernel_name}.yaml"
+        with open(arch_path, "w") as f:
+            f.write(arch_data)
+
+        for stage_len in DECODE_STAGE_LENGTHS:
+            out_dir = run_root / f"{kernel_name}_L{stage_len}"
+            out_dir.mkdir(parents=True, exist_ok=True)
+
+            tmp_problem_file = _make_decode_stage_workload(kernel_name, stage_len, tag)
+            tmp_problem_path = WORKLOAD_DIR / tmp_problem_file
+            try:
+                ok = _run_timeloop(arch_path, tmp_problem_file, constraints_file, out_dir)
+            finally:
+                if tmp_problem_path.exists():
+                    tmp_problem_path.unlink()
+
+            if not ok:
+                print(f"  [FAIL] {tag} / {kernel_name}_L{stage_len}")
+                return None
+
+            decode_stage_stats[kernel_name][stage_len] = parse_result(out_dir)
+
+    # ── Verify all kernels produced usable results ───────────────────────
+    for name, s in prefill_stats.items():
         if not s.get("energy_pJ") or not s.get("cycles"):
             print(f"  [INCOMPLETE] {tag} / {name} – missing stats")
             return None
 
+    for kernel_name in ("decode_qk", "decode_sv"):
+        for stage_len in DECODE_STAGE_LENGTHS:
+            s = decode_stage_stats[kernel_name][stage_len]
+            if not s.get("energy_pJ") or not s.get("cycles"):
+                print(f"  [INCOMPLETE] {tag} / {kernel_name}_L{stage_len} – missing stats")
+                return None
+
     # Compute combined inference cost.
     # Per single GQA group, per attention layer:
-    #   prefill once + decode aggregate (fixed or growth model)
-    E_prefill = stats["prefill_qk"]["energy_pJ"] + stats["prefill_sv"]["energy_pJ"]
-    T_prefill = stats["prefill_qk"]["cycles"]     + stats["prefill_sv"]["cycles"]
+    #   prefill once + decode aggregated by stage interpolation.
+    E_prefill = prefill_stats["prefill_qk"]["energy_pJ"] + prefill_stats["prefill_sv"]["energy_pJ"]
+    T_prefill = prefill_stats["prefill_qk"]["cycles"]     + prefill_stats["prefill_sv"]["cycles"]
 
-    E_decode_step_qk = stats["decode_qk"]["energy_pJ"]
-    E_decode_step_sv = stats["decode_sv"]["energy_pJ"]
-    T_decode_step_qk = stats["decode_qk"]["cycles"]
-    T_decode_step_sv = stats["decode_sv"]["cycles"]
+    qk_energy_samples = [decode_stage_stats["decode_qk"][L]["energy_pJ"] for L in DECODE_STAGE_LENGTHS]
+    qk_cycle_samples  = [decode_stage_stats["decode_qk"][L]["cycles"]    for L in DECODE_STAGE_LENGTHS]
+    sv_energy_samples = [decode_stage_stats["decode_sv"][L]["energy_pJ"] for L in DECODE_STAGE_LENGTHS]
+    sv_cycle_samples  = [decode_stage_stats["decode_sv"][L]["cycles"]    for L in DECODE_STAGE_LENGTHS]
 
-    if decode_model == "fixed":
-        decode_factor_qk = float(decode_steps)
-        decode_factor_sv = float(decode_steps)
-    elif decode_model == "growth":
-        decode_factor_qk = _decode_growth_factor(
-            start_len=decode_start_len,
-            end_len=decode_end_len,
-            steps=decode_steps,
-            base_len=decode_base_len["decode_qk"],
-        )
-        decode_factor_sv = _decode_growth_factor(
-            start_len=decode_start_len,
-            end_len=decode_end_len,
-            steps=decode_steps,
-            base_len=decode_base_len["decode_sv"],
-        )
-    else:
-        raise ValueError(f"Unsupported decode model: {decode_model}")
+    E_decode_total_qk = _interpolated_decode_total(
+        DECODE_STAGE_LENGTHS, qk_energy_samples,
+        start_len=DECODE_INTERP_START_LEN,
+        steps=DECODE_INTERP_STEPS,
+    )
+    T_decode_total_qk = _interpolated_decode_total(
+        DECODE_STAGE_LENGTHS, qk_cycle_samples,
+        start_len=DECODE_INTERP_START_LEN,
+        steps=DECODE_INTERP_STEPS,
+    )
+    E_decode_total_sv = _interpolated_decode_total(
+        DECODE_STAGE_LENGTHS, sv_energy_samples,
+        start_len=DECODE_INTERP_START_LEN,
+        steps=DECODE_INTERP_STEPS,
+    )
+    T_decode_total_sv = _interpolated_decode_total(
+        DECODE_STAGE_LENGTHS, sv_cycle_samples,
+        start_len=DECODE_INTERP_START_LEN,
+        steps=DECODE_INTERP_STEPS,
+    )
 
-    E_decode_total = E_decode_step_qk * decode_factor_qk + E_decode_step_sv * decode_factor_sv
-    T_decode_total = T_decode_step_qk * decode_factor_qk + T_decode_step_sv * decode_factor_sv
+    E_decode_total = E_decode_total_qk + E_decode_total_sv
+    T_decode_total = T_decode_total_qk + T_decode_total_sv
+
+    # Representative one-step decode metric uses middle stage for compatibility.
+    rep_stage = DECODE_STAGE_LENGTHS[len(DECODE_STAGE_LENGTHS) // 2]
+    E_decode_step_qk = decode_stage_stats["decode_qk"][rep_stage]["energy_pJ"]
+    E_decode_step_sv = decode_stage_stats["decode_sv"][rep_stage]["energy_pJ"]
+    T_decode_step_qk = decode_stage_stats["decode_qk"][rep_stage]["cycles"]
+    T_decode_step_sv = decode_stage_stats["decode_sv"][rep_stage]["cycles"]
 
     total_energy = (E_prefill + E_decode_total) * NUM_GROUPS
     total_cycles = T_prefill + T_decode_total
-    area_mm2     = stats["prefill_qk"].get("area_mm2") or 0.0
+    area_mm2     = prefill_stats["prefill_qk"].get("area_mm2") or 0.0
     edap         = total_energy * total_cycles * area_mm2
 
-    return {
+    result = {
         "dataflow":       df,
         "mesh_x":         mesh_x,
         "mesh_y":         mesh_y,
@@ -425,38 +505,47 @@ def _run_config(config: dict) -> dict | None:
         "l1_B":           l1_bytes,
         "l2_KB":          l2_bytes // 1024,
         # Per-kernel energy (pJ, one GQA group)
-        "E_prefill_qk":   stats["prefill_qk"]["energy_pJ"],
-        "E_prefill_sv":   stats["prefill_sv"]["energy_pJ"],
+        "E_prefill_qk":   prefill_stats["prefill_qk"]["energy_pJ"],
+        "E_prefill_sv":   prefill_stats["prefill_sv"]["energy_pJ"],
         "E_decode_qk":    E_decode_step_qk,
         "E_decode_sv":    E_decode_step_sv,
         # Per-kernel cycles (one GQA group)
-        "T_prefill_qk":   stats["prefill_qk"]["cycles"],
-        "T_prefill_sv":   stats["prefill_sv"]["cycles"],
+        "T_prefill_qk":   prefill_stats["prefill_qk"]["cycles"],
+        "T_prefill_sv":   prefill_stats["prefill_sv"]["cycles"],
         "T_decode_qk":    T_decode_step_qk,
         "T_decode_sv":    T_decode_step_sv,
         # Utilisation
-        "util_prefill_qk": stats["prefill_qk"].get("utilization", 0.0),
-        "util_decode_qk":  stats["decode_qk"].get("utilization", 0.0),
-        # Decode model metadata
-        "decode_model": decode_model,
-        "decode_steps": decode_steps,
-        "decode_start_len": decode_start_len,
-        "decode_end_len": decode_end_len,
-        "decode_len_sum": decode_steps * (decode_start_len + decode_end_len) / 2.0,
-        "decode_factor_qk": decode_factor_qk,
-        "decode_factor_sv": decode_factor_sv,
+        "util_prefill_qk": prefill_stats["prefill_qk"].get("utilization", 0.0),
+        "util_decode_qk":  decode_stage_stats["decode_qk"][rep_stage].get("utilization", 0.0),
+        # Decode metadata
+        "decode_model": "fixed_stages_interpolated",
+        "decode_stage_lengths": ",".join(str(L) for L in DECODE_STAGE_LENGTHS),
+        "decode_steps": DECODE_INTERP_STEPS,
+        "decode_start_len": DECODE_INTERP_START_LEN,
+        "decode_end_len": DECODE_INTERP_START_LEN + DECODE_INTERP_STEPS - 1,
+        "decode_len_sum": DECODE_INTERP_STEPS * (
+            DECODE_INTERP_START_LEN + (DECODE_INTERP_START_LEN + DECODE_INTERP_STEPS - 1)
+        ) / 2.0,
         # Derived combined metrics
         "E_prefill_total":  E_prefill,
-        "E_decode_step_total": E_decode_step_qk + E_decode_step_sv,
+        "E_decode_step_total": E_decode_total / DECODE_INTERP_STEPS,
         "E_decode_total":   E_decode_total,
         "T_prefill_total":  T_prefill,
-        "T_decode_step_total": T_decode_step_qk + T_decode_step_sv,
+        "T_decode_step_total": T_decode_total / DECODE_INTERP_STEPS,
         "T_decode_total":   T_decode_total,
         "total_energy_pJ":  total_energy,
         "total_cycles":     total_cycles,
         "area_mm2":         area_mm2,
         "edap":             edap,
     }
+
+    for stage_len in DECODE_STAGE_LENGTHS:
+        result[f"E_decode_qk_L{stage_len}"] = decode_stage_stats["decode_qk"][stage_len]["energy_pJ"]
+        result[f"T_decode_qk_L{stage_len}"] = decode_stage_stats["decode_qk"][stage_len]["cycles"]
+        result[f"E_decode_sv_L{stage_len}"] = decode_stage_stats["decode_sv"][stage_len]["energy_pJ"]
+        result[f"T_decode_sv_L{stage_len}"] = decode_stage_stats["decode_sv"][stage_len]["cycles"]
+
+    return result
 
 
 def _run_timeloop(arch_path: Path, problem_file: str,
@@ -522,11 +611,7 @@ def _run_timeloop_subprocess(arch_path: Path, problem_file: str,
 # Main sweep
 # ══════════════════════════════════════════════════════════════════════════
 
-def build_configs_with_decode_model(
-        decode_model: str,
-        decode_steps: int,
-        decode_start_len: int,
-        decode_end_len: int) -> list[dict]:
+def build_configs() -> list[dict]:
     configs = []
     for df, shape, l1_B, l2_KB in itertools.product(
             DATAFLOWS, ARRAY_SHAPES, L1_SIZES_B, L2_SIZES_KB):
@@ -536,20 +621,11 @@ def build_configs_with_decode_model(
             "mesh_y":   shape[1],
             "l1_bytes": l1_B,
             "l2_bytes": l2_KB * 1024,
-            "decode_model": decode_model,
-            "decode_steps": decode_steps,
-            "decode_start_len": decode_start_len,
-            "decode_end_len": decode_end_len,
         })
     return configs
 
 
-def run_sweep(
-    num_threads: int = 1,
-    decode_model: str = "growth",
-    decode_steps: int = NUM_DECODE_STEPS,
-    decode_start_len: int = 512,
-    decode_end_len: int | None = None) -> list[dict]:
+def run_sweep(num_threads: int = 1) -> list[dict]:
     if not TOP_JINJA.exists():
         raise RuntimeError(
             f"Could not find top-level spec at {TOP_JINJA}. "
@@ -562,32 +638,16 @@ def run_sweep(
             "Run this script inside the Timeloop Docker container (recommended)."
         )
 
-    if decode_end_len is None:
-        decode_end_len = decode_start_len + decode_steps - 1
-    if decode_end_len < decode_start_len:
-        raise ValueError("decode_end_len must be >= decode_start_len")
-    if decode_steps <= 0:
-        raise ValueError("decode_steps must be > 0")
-
-    decode_model = decode_model.lower()
-    if decode_model not in {"fixed", "growth"}:
-        raise ValueError("decode_model must be one of: fixed, growth")
-
-    configs = build_configs_with_decode_model(
-        decode_model=decode_model,
-        decode_steps=decode_steps,
-        decode_start_len=decode_start_len,
-        decode_end_len=decode_end_len,
-    )
+    configs = build_configs()
     total   = len(configs)
     print(f"\nJoint DSE Sweep — {total} configurations")
     print(f"  Dataflows  : {DATAFLOWS}")
     print(f"  PE shapes  : {ARRAY_SHAPES}")
     print(f"  L1 sizes   : {L1_SIZES_B} B")
     print(f"  L2 sizes   : {L2_SIZES_KB} KB")
-    print(f"  Decode model: {decode_model}")
-    print(f"  Decode steps: {decode_steps}")
-    print(f"  Decode len range: [{decode_start_len}, {decode_end_len}]")
+    print(f"  Decode stages (fixed): {DECODE_STAGE_LENGTHS}")
+    print(f"  Decode interpolation range: [{DECODE_INTERP_START_LEN}, "
+          f"{DECODE_INTERP_START_LEN + DECODE_INTERP_STEPS - 1}] over {DECODE_INTERP_STEPS} steps")
     print(f"  KV groups: {NUM_GROUPS}")
     print(f"  Workspace  : {WORKSPACE}")
     print(f"  Output dir : {RESULTS_ROOT}\n")
@@ -672,30 +732,12 @@ def main():
         "--threads", type=int, default=1,
         help="Parallel worker processes (default: 1)")
     parser.add_argument(
-        "--decode-model", type=str, default="growth", choices=["fixed", "growth"],
-        help="Decode accounting model: fixed or growth (default: growth)")
-    parser.add_argument(
-        "--decode-steps", type=int, default=NUM_DECODE_STEPS,
-        help="Number of decode tokens to aggregate (default: 512)")
-    parser.add_argument(
-        "--decode-start-len", type=int, default=512,
-        help="Starting KV length for growth model (default: 512)")
-    parser.add_argument(
-        "--decode-end-len", type=int, default=None,
-        help="Final KV length for growth model (default: start + steps - 1)")
-    parser.add_argument(
         "--output", type=str,
         default=str(RESULTS_ROOT / "full_dse_results.csv"),
         help="Path for the output CSV")
     args = parser.parse_args()
 
-    results  = run_sweep(
-        num_threads=args.threads,
-        decode_model=args.decode_model,
-        decode_steps=args.decode_steps,
-        decode_start_len=args.decode_start_len,
-        decode_end_len=args.decode_end_len,
-    )
+    results  = run_sweep(num_threads=args.threads)
     csv_path = Path(args.output)
     save_csv(results, csv_path)
     print_top_configs(results)
