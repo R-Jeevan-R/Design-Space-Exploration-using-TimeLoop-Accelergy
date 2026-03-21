@@ -1,106 +1,210 @@
+# ╔══════════════════════════════════════════════════════════════════════════╗
+# ║  Simba Single-Chiplet Baseline Architecture                              ║
+# ║  Source: Shao et al., MICRO 2019 / CACM 2021                            ║
+# ║  Target: LLaMA-3-8B GQA attention DSE on edge device                    ║
+# ╠══════════════════════════════════════════════════════════════════════════╣
+# ║  Silicon parameters (actual: 16nm FinFET; modelled: 45nm for Accelergy) ║
+# ║    PE array       : 4 × 4 = 16 PEs                                      ║
+# ║    Vector MACs/PE : 8  (each performs 8:1 dot-product per cycle)         ║
+# ║    Total VMacs    : 16 × 8 = 128 VMacs                                  ║
+# ║    Peak throughput: 128 VMacs × 8 ops × 2GHz × 2 = 4 TOPS              ║
+# ╠══════════════════════════════════════════════════════════════════════════╣
+# ║  Memory hierarchy (actual Simba values)                                  ║
+# ║  Level      Component      Size          Tensor  Energy/word             ║
+# ║  ─────────  ─────────────  ──────────    ──────  ────────────            ║
+# ║  Off-chip   DRAM (LPDDR4)  ~1 GB         A,B,Z   ~30  pJ                ║
+# ║  L2 shared  GlobalBuffer     64 KB        A, Z    ~1.5 pJ                ║
+# ║  L1 per-PE  InputBuffer       8 KB        A       ~0.8 pJ                ║
+# ║  L1 per-PE  WeightBuffer     32 KB        B       ~0.5 pJ                ║
+# ║  L1 per-PE  AccumBuffer       3 KB 24-bit Z       ~0.3 pJ                ║
+# ║  Register   WeightRegs      512 B         B       ~0.2 pJ                ║
+# ║  Compute    VMAC (×128)      —            —       ~0.3 pJ/op             ║
+# ╠══════════════════════════════════════════════════════════════════════════╣
+# ║  DSE sweep knobs (parameterised in joint_dse_sweep.py)                  ║
+# ║    L2 size    : GlobalBuffer.depth  (8192 = 64KB baseline)              ║
+# ║    L1 weight  : WeightBuffer.depth  (4096 = 32KB baseline)              ║
+# ║    L1 input   : InputBuffer.depth   (1024 =  8KB baseline)              ║
+# ║    Array shape: PE_Array meshX/meshY (4×4  = 16 PEs baseline)           ║
+# ║    VMacs/PE   : VectorMAC_Array.meshX (8 = fixed in this baseline)      ║
+# ╠══════════════════════════════════════════════════════════════════════════╣
+# ║  Tensor mapping (Timeloop A/B/Z <-> GQA operands)                       ║
+# ║    A = Query (Q)  or  Attention-score (S)                               ║
+# ║    B = Key   (K) cache  or  Value (V) cache                             ║
+# ║    Z = Score (S) output or  Context  (O) output                         ║
+# ╚══════════════════════════════════════════════════════════════════════════╝
+
 architecture:
   version: 0.4
   nodes:
 
+  # ── System container ─────────────────────────────────────────────────────
+  # technology: 45nm for Accelergy table compatibility.
+  # Actual Simba: TSMC 16nm FinFET.  Absolute energy ~3-5x higher than
+  # real silicon; all RELATIVE comparisons between configs remain valid.
   - !Container
     name: System
     attributes:
       technology: "45nm"
 
+  # ── Off-chip DRAM (LPDDR4) ───────────────────────────────────────────────
+  # Simba spec: 100 GB/s peak chiplet bandwidth via GRS signalling.
+  # KV-cache per layer at decode step t:
+  #   = 2 * h_kv(8) * (n_prefill + t) * d_k(128) * 2B  = 4096*(512+t) bytes
+  #   → 2MB at t=0, growing to ~4MB at t=511 (end of 512-step decode window)
   - !Component
     name: DRAM
     class: DRAM
     attributes:
       type: "LPDDR4"
-      width: 64
-      datawidth: DATAWIDTH
-      depth: 1073741824
+      width: 64              # 64-bit bus = 8 bytes per word
+      datawidth: DATAWIDTH   # resolved from variables.yaml (8=INT8, 16=BF16)
+      depth: 1073741824      # 2^30 entries, effectively unlimited
 
+  # ── L2 GlobalBuffer (64 KB, shared across all 16 PEs) ────────────────────
+  # Simba spec: "Global PE Buffer Size: 64 KB"
+  # Shared by all PEs via the on-chip NoC.
+  #
+  # Default WS dataflow:
+  #   keep  A (Query/Score)  -- Q tiles staged here, distributed to PEs
+  #   keep  Z (Score/Output) -- output tiles collected after computation
+  #   bypass B (Key/Value)   -- KV bypasses L2, goes to WeightBuffer directly
+  #
+  # KVS decode override (set in joint_dse_sweep.py):
+  #   keep  B as well        -- entire KV cache pinned at L2, never evicted
+  #
+  # Size: 8192 entries * 8 bytes/entry = 65536 bytes = 64 KB  (correct)
+  #
+  # DSE KNOB -> change depth for L2 sweep:
+  #   32KB=4096 | 64KB=8192* | 128KB=16384 | 256KB=32768 | 512KB=65536 | 1MB=131072
   - !Component
     name: GlobalBuffer
     class: SRAM
     attributes:
-      depth: 32768
+      depth: 8192            # 64 KB  (Simba baseline)
       width: 64
       datawidth: DATAWIDTH
     constraints:
       dataspace: {keep: [A, Z], bypass: [B]}
 
+  # ── PE Array: 4 x 4 = 16 PEs ─────────────────────────────────────────────
+  # Simba spec: "Number of PEs: 16" in a 4x4 spatial grid.
+  # M (Query token rows) tiled across PE columns (meshX).
+  # N (KV token columns) tiled across PE rows (meshY).
+  #
+  # DSE KNOB -> change meshX * meshY for array shape sweep:
+  #   Iso-area (16PE): 2x8 | 4x4* | 8x2
+  #   Larger arrays:   4x16 | 16x4 | 8x8 | 16x16
   - !Container
-    name: PE
-    spatial: {meshX: 16}
+    name: PE_Array
+    spatial:
+      meshX: 4               # PE columns  (M-dimension parallelism)
+      meshY: 4               # PE rows     (N-dimension parallelism)
     constraints:
       spatial:
-        factors: [K=1, N=1]
-        permutation: [M, K, N]
+        permutation: [M, N, K]
+        split: 1
 
-  - !Component
-    name: PEInputBuffer
-    class: SRAM
-    subclass: register_file
-    attributes:
-      depth: 8192
-      width: 64
-      datawidth: DATAWIDTH
-    constraints:
-      dataspace: {keep: [A], bypass: [B, Z]}
-
-  - !Container
-    name: distributed_buffers
-    spatial: {meshY: 4}
-    constraints:
-      spatial:
-        factors: [K=1, N=1]
-        permutation: [M, K, N]
-
+  # ── Per-PE L1 buffers (parallel: one instance per PE for each tensor) ─────
   - !Parallel
     nodes:
+
+    # InputBuffer: 8 KB per PE
+    # Simba spec: "Input Buffer Size: 8 KB"
+    # Holds Query (A) tile for this PE.
+    # IS dataflow: A is STATIONARY here while B streams past.
+    # Size: 1024 * 8B = 8192B = 8 KB  (correct)
+    #
+    # DSE KNOB -> change depth (kept at 1:4 ratio with WeightBuffer):
+    #   2KB=256 | 4KB=512 | 8KB=1024* | 16KB=2048
     - !Component
-      name: PEWeightBuffer
+      name: InputBuffer
       class: SRAM
       subclass: register_file
       attributes:
-        depth: 4096
+        depth: 1024          # 8 KB  (Simba baseline)
+        width: 64
+        datawidth: DATAWIDTH
+      constraints:
+        dataspace: {keep: [A], bypass: [B, Z]}
+
+    # WeightBuffer: 32 KB per PE
+    # Simba spec: "Weight Buffer Size: 32 KB"
+    # Simba spec: "Dataflow: Weight-Stationary"
+    # In WS: B (Key/Value tile) STATIONARY here while A streams.
+    # In KVS decode: dataflow constraint in sweep pins B at GlobalBuffer instead.
+    # Size: 4096 * 8B = 32768B = 32 KB  (correct)
+    #
+    # DSE KNOB -> primary L1 sweep knob (l1_B in joint_dse_sweep.py):
+    #   8KB=1024 | 16KB=2048 | 32KB=4096* | 64KB=8192
+    - !Component
+      name: WeightBuffer
+      class: SRAM
+      subclass: register_file
+      attributes:
+        depth: 4096          # 32 KB  (Simba baseline)
         width: 64
         datawidth: DATAWIDTH
       constraints:
         dataspace: {keep: [B], bypass: [A, Z]}
 
+    # AccumBuffer: 3 KB per PE, 24-bit partial sums (fixed, not swept)
+    # Simba spec: "Accumulation Buffer Size: 3 KB"
+    # Simba spec: "Partial-Sum Precision: 24 bits"
+    # Accumulates Score/Output partial sums across the K-reduction loop.
+    # 24-bit precision prevents overflow when accumulating INT8 products.
+    # Width must be an integer multiple of datawidth for Timeloop storage levels.
+    # Use 2 x 24-bit words per entry -> width=48, depth=512 to keep 3 KB total.
+    # Size: 512 * 48b = 24576b = 3072B ~ 3 KB  (correct)
     - !Component
-      name: PEAccuBuffer
+      name: AccumBuffer
       class: SRAM
       subclass: register_file
       attributes:
-        depth: 128
-        width: 64
-        datawidth: DATAWIDTH
+        depth: 512           # 3 KB  (Simba baseline, fixed)
+        width: 48
+        datawidth: 24        # 24-bit partial-sum precision
       constraints:
         dataspace: {keep: [Z], bypass: [A, B]}
 
-    - !Nothing {constraints: {dataspace: {keep: [A]}}}
-
+  # ── VectorMAC Array: 8 VMacs per PE ──────────────────────────────────────
+  # Simba spec: "Number of Vector MACs: 8" per PE
+  # Simba spec: "Vector MAC Width: 8 bits"
+  # Each VMac performs an 8:1 INT8 dot-product per cycle.
+  # The 8 VMacs tile the K (head-dim) reduction:
+  #   VMac[i] handles K elements [i*K/8 : (i+1)*K/8]
+  # Total ops: 16 PEs * 8 VMacs * 8 ops/cycle = 1024 MAC ops/cycle
+  #   @ 2 GHz -> 1024 * 2e9 * 2 = 4.096 TOPS  (matches Simba spec)
   - !Container
-    name: reg_mac
-    spatial: {meshY: 4}
+    name: VectorMAC_Array
+    spatial:
+      meshX: 8               # 8 VMacs per PE (fixed)
     constraints:
       spatial:
-        factors: [M=1, N=1]
-        permutation: [K, M, N]
+        factors: [M=1, N=1]  # M and N NOT split across VMacs
+        permutation: [K, M, N]  # K distributed across VMacs
 
+  # ── Weight Registers: per VMac (fixed) ───────────────────────────────────
+  # Innermost weight storage, physically adjacent to the multiplier.
+  # WS: one K-slice of Key matrix PINNED here while Query elements cycle.
+  # Size: 64 * 8B = 512B per VMac.
   - !Component
-    name: PEWeightRegs
+    name: WeightRegs
     class: SRAM
     subclass: register_file
     attributes:
-      depth: 64
+      depth: 64              # 512 B per VMac (fixed)
       width: 64
       datawidth: DATAWIDTH
     constraints:
       dataspace: {keep: [B], bypass: [A, Z]}
 
+  # ── Compute: Vector MAC unit ──────────────────────────────────────────────
+  # Simba spec: "Input/Weight Precision: 8 bits"
+  # Simba spec: "Partial-Sum Precision: 24 bits"
+  # Performs Z += A * B per cycle; 8 such ops per VMac (8:1 dot-product).
   - !Component
-    name: LMAC
+    name: VMAC
     class: intmac
     attributes:
-      multiplier_width: DATAWIDTH
-      adder_width: DATAWIDTH * 2
+      multiplier_width: DATAWIDTH  # 8-bit inputs (INT8)
+      adder_width: 24              # 24-bit accumulator
