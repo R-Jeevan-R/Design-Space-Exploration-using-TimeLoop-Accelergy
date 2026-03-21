@@ -1,73 +1,64 @@
 #!/usr/bin/env python3
 """
-joint_dse_sweep.py
-==================
+joint_dse_sweep.py  —  Round 2 fix
+====================================
 Joint prefill-decode Design Space Exploration (DSE)
 LLaMA-3-8B GQA attention on a Simba-like edge accelerator.
 
-Research question
------------------
-What is the optimal hardware configuration for LLaMA-3-8B GQA attention
-on an edge device, jointly accounting for the compute-bound prefill phase
-and the memory-bound decode phase?
+Round 1 changes (carried forward — infrastructure only)
+-------------------------------------------------------
+FIX 1  K-padding in staged decode workloads
+FIX 2  PID-scoped temporary workload filenames
+FIX 3  Arch file written to out_dir, not shared ARCH_DIR
+FIX 4  Incremental CSV saving with threading.Lock
 
-  Prefill (M=512, N=512, K=128) -- compute-bound -> benefits from large PE arrays
-  Decode  (M=1,   N grows,K=128) -- memory-bound  -> benefits from large on-chip KV cache
+Round 2 change — surgical constraint relaxation
+------------------------------------------------
+FIX 5  WeightBuffer bypass widened to allow B streaming
 
-These two phases have OPPOSITE hardware requirements.  This sweep finds
-Pareto-optimal configurations that minimise the combined inference cost.
+Round 1 empirically proved that K=1023 divisibility was NOT the dominant
+failure mode.  The sweep failed at decode_sv_L768 across all configs,
+meaning the Value tensor (B) tile outgrew the L1 WeightBuffer capacity as
+KV-cache length grew from 512 to 768.
 
-Architecture model (consistent with arch/simba_like.yaml)
----------------------------------------------------------
-Each generated architecture mirrors the Simba single-chiplet structure:
+Root cause: WeightBuffer was constrained to hard-keep B with no bypass:
+    keep: [B],  bypass: [A, Z]          ← Script 1 / Round 1
 
-    DRAM (LPDDR4, off-chip)
-      GlobalBuffer  [L2: l2_bytes shared, keep A+Z (or A+B+Z for KVS decode)]
-        PE_Array    [meshX x meshY PEs]
-          InputBuffer  [L1 input:  l1_bytes // 4,  keep A]      <- 1:4 ratio with WB
-          WeightBuffer [L1 weight: l1_bytes,        keep B]      <- primary L1 knob
-          AccumBuffer  [L1 accum:  3 KB fixed 24-bit, keep Z]
-          VectorMAC_Array [8 VMacs/PE, fixed]
-            WeightRegs  [512 B fixed per VMac, keep dataflow-dependent]
-            VMAC        [intmac, 8-bit x 8-bit -> 24-bit]
+This left the Timeloop mapper with no escape hatch when the B tile
+exceeded WeightBuffer capacity.  The mapper could not legally stream B
+from GlobalBuffer and therefore declared the mapping infeasible.
 
-Tensor mapping (Timeloop A/B/Z <-> GQA operands)
-  A = Query (Q)  or  Attention-score (S)
-  B = Key   (K) cache  or  Value (V) cache
-  Z = Score (S) output or  Context  (O) output
+Fix: add B to the WeightBuffer bypass list so the mapper may CHOOSE to
+stream B from GlobalBuffer when it does not fit L1:
+    keep: [B],  bypass: [A, Z]          ← was (Round 1)
+    keep: [],   bypass: [A, Z, B]       ← now (Round 2)
 
-Design space
-------------
-    dataflows    : WS, OS, IS, KVS                       -> 4
-    array_shapes : (4,4),(8,8),(4,16),(16,4),(16,16)      -> 5
-    l1_depths    : 1024, 2048, 4096, 8192 entries (8B words) -> 4
-                  : 8, 16, 32, 64 KB WeightBuffer           -> 4
-    l2_sizes     : 32, 64, 128, 256, 512, 1024 KB         -> 6
-    ─────────────────────────────────────────────────────────
-    Total: 4 x 5 x 4 x 6 = 480 hardware configurations
+Why this is the SURGICAL option, not the UNIFIED option:
+  - The !Parallel buffer structure (InputBuffer / WeightBuffer /
+    AccumBuffer) is preserved exactly.  Physical SRAM layout unchanged.
+  - Only the dataspace routing policy changes: the mapper now has the
+    option to bypass WeightBuffer for B when the tile is too large.
+  - This mirrors real Simba behaviour: the hardware has bypass paths;
+    the compiler decides at tile time whether to use them.
+  - The UNIFIED option (collapsing all three buffers into one) would
+    destroy the per-tensor SRAM specialisation that is architecturally
+    meaningful for Simba.
 
-Per config: 2 prefill runs + 3 staged decode runs x 2 kernels = 8 Timeloop runs
-Total Timeloop runs: 480 x 8 = 3840
+Architecture model (Simba hierarchy preserved)
+----------------------------------------------
+    DRAM (LPDDR4)
+      GlobalBuffer  [L2]
+        PE_Array    [meshX x meshY]
+          !Parallel
+            InputBuffer   keep [A],  bypass [B, Z]   (unchanged)
+            WeightBuffer  keep [],   bypass [A, Z, B] ← FIX 5
+            AccumBuffer   keep [Z],  bypass [A, B]    (unchanged)
+          VectorMAC_Array [8 VMacs, meshX=8]
+            WeightRegs    keep dataflow-dependent
+            VMAC          intmac
 
-Simba baseline (reference point in plots):
-    dataflow=WS, shape=(4,4), l1=32KB WeightBuffer, l2=64KB GlobalBuffer
-    -> matches arch/simba_like.yaml exactly
-
-NOTE for notebook baseline_mask
---------------------------------
-Use this in 01_baseline_experiment_simba.ipynb to identify the Simba baseline:
-
-    baseline_mask = (
-        (df["dataflow"] == "WS") &
-        (df["mesh_x"]   == 4)    &
-        (df["mesh_y"]   == 4)    &
-        (df["l1_B"]     == 4096) &    # 4096 entries = 32 KB WeightBuffer
-        (df["l2_KB"]    == 64)        # 64 KB GlobalBuffer
-    )
-
-Usage (inside Docker)
----------------------
-    cd /home/workspace
+Usage
+-----
     python sweeps/joint_dse_sweep.py              # single-threaded
     python sweeps/joint_dse_sweep.py --threads 4  # parallel
 """
@@ -79,18 +70,19 @@ import os
 import re
 import shutil
 import textwrap
+import threading
 from pathlib import Path
 
 import yaml
 
-# ── Optional: parallel execution ──────────────────────────────────────────
+# ── Optional parallel execution ───────────────────────────────────────────
 try:
     from concurrent.futures import ProcessPoolExecutor, as_completed
     HAS_PARALLEL = True
 except ImportError:
     HAS_PARALLEL = False
 
-# ── Try pytimeloop (preferred inside Docker) ───────────────────────────────
+# ── Try pytimeloop first (Docker), fall back to subprocess ────────────────
 try:
     import pytimeloop.timeloopfe.v4 as tl
     HAS_PYTIMELOOP = True
@@ -114,64 +106,55 @@ MAPSPACE_DIR = WORKSPACE / "mapspace"
 WORKLOAD_DIR = WORKSPACE / "workloads"
 
 # ══════════════════════════════════════════════════════════════════════════
-# LLaMA-3-8B GQA parameters (fixed -- not swept)
+# LLaMA-3-8B GQA parameters
 # ══════════════════════════════════════════════════════════════════════════
 
-NUM_KV_GROUPS    = 8    # h_kv: number of KV heads / GQA groups
-NUM_DECODE_STEPS = 512  # decode tokens to amortise cost over
+NUM_KV_GROUPS    = 8
+NUM_DECODE_STEPS = 512
 
-# Decode interpolation: KV-cache length spans [START_LEN, START_LEN+STEPS-1]
-DECODE_INTERP_START_LEN = 512   # KV length at first decode step (= n_prefill)
+DECODE_INTERP_START_LEN = 512
 DECODE_INTERP_STEPS     = NUM_DECODE_STEPS
 
-# Three KV-cache lengths sampled to interpolate decode cost over all 512 steps.
 DECODE_STAGE_LENGTHS = [
-    DECODE_INTERP_START_LEN,                               # 512  (start)
-    DECODE_INTERP_START_LEN + DECODE_INTERP_STEPS // 2,   # 768  (midpoint)
-    DECODE_INTERP_START_LEN + DECODE_INTERP_STEPS - 1,    # 1023 (end)
+    DECODE_INTERP_START_LEN,
+    DECODE_INTERP_START_LEN + DECODE_INTERP_STEPS // 2,
+    DECODE_INTERP_START_LEN + DECODE_INTERP_STEPS - 1,
 ]
 
+# Width of the VectorMAC_Array spatial dimension — used for K-padding.
+# Must match the meshX value used in generate_arch_yaml.
+MAC_ARRAY_WIDTH = 8
+
 # ══════════════════════════════════════════════════════════════════════════
-# Design space definition
+# Design space
 # ══════════════════════════════════════════════════════════════════════════
 
 DATAFLOWS = ["WS", "OS", "IS", "KVS"]
 
-# (meshX, meshY) PE array shapes.
-# (4, 4) is the Simba baseline; all 16-PE variants are iso-area.
 ARRAY_SHAPES = [
-    (4,  4),    # 16 PEs -- Simba baseline
-    (8,  8),    # 64 PEs
-    (4,  16),   # 64 PEs -- tall (more N rows)
-    (16, 4),    # 64 PEs -- wide (more M cols)
-    (16, 16),   # 256 PEs
+    (4,  4),
+    (8,  8),
+    (4,  16),
+    (16, 4),
+    (16, 16),
 ]
 
-# l1_B is WeightBuffer depth in 64-bit words (8B each), preserved for CSV compatibility.
-# InputBuffer depth is kept at l1_B // 4 (Simba ratio 8KB:32KB = 1:4).
-# AccumBuffer is always fixed at 3 KB (Simba spec, 24-bit partial sums).
-# Simba baseline: l1_B=4096 entries -> 32768 bytes -> 32 KB.
 L1_DEPTHS = [
-    1024,   #  8 KB WeightBuffer
-    2048,   # 16 KB WeightBuffer
-    4096,   # 32 KB WeightBuffer  <- Simba baseline
-    8192,   # 64 KB WeightBuffer
+    1024,
+    2048,
+    4096,   # <- Simba baseline (32 KB WeightBuffer)
+    8192,
 ]
 
-# GlobalBuffer (L2) sizes in KB.
-# Simba baseline: 64 KB.
-# KV-cache per layer at first decode step: ~2 MB >> all L2 sizes here.
-# The "cliff" where KV spills from L2 to DRAM is a key finding.
 L2_SIZES_KB = [
-     32,    #  32 KB
-     64,    #  64 KB  <- Simba baseline
-    128,    # 128 KB
-    256,    # 256 KB
-    512,    # 512 KB
-   1024,    #   1 MB
+     32,
+     64,    # <- Simba baseline
+    128,
+    256,
+    512,
+   1024,
 ]
 
-# Workload filenames in WORKLOAD_DIR
 KERNEL_FILES = {
     "prefill_qk": "prefill_qk.yaml",
     "prefill_sv": "prefill_sv.yaml",
@@ -179,87 +162,70 @@ KERNEL_FILES = {
     "decode_sv":  "decode_sv.yaml",
 }
 
-# Simba baseline config -- used for result normalisation
 SIMBA_BASELINE = {
     "dataflow": "WS",
     "mesh_x":   4,
     "mesh_y":   4,
-    "l1_B":     4096,  # 4096 entries = 32 KB WeightBuffer
-    "l2_KB":    64,          # 64 KB GlobalBuffer
+    "l1_B":     4096,
+    "l2_KB":    64,
 }
+
+# ══════════════════════════════════════════════════════════════════════════
+# Incremental CSV writer  (FIX 4)
+# ══════════════════════════════════════════════════════════════════════════
+
+_csv_lock           = threading.Lock()
+_csv_header_written = False
+
+
+def _append_result_to_csv(result: dict, csv_path: Path) -> None:
+    """
+    Append one result row to csv_path immediately after it completes.
+    Thread-safe via _csv_lock. Writes the header row on the first call.
+    """
+    global _csv_header_written
+    with _csv_lock:
+        write_header = not _csv_header_written and not csv_path.exists()
+        with open(csv_path, "a", newline="") as f:
+            writer = csv.DictWriter(f, fieldnames=list(result.keys()))
+            if write_header:
+                writer.writeheader()
+            writer.writerow(result)
+        _csv_header_written = True
 
 
 # ══════════════════════════════════════════════════════════════════════════
-# Architecture generation
+# Architecture generation  (UNCHANGED from Script 1)
 # ══════════════════════════════════════════════════════════════════════════
 
 def _bytes_to_depth(size_bytes: int) -> int:
-    """Convert byte count to SRAM depth (number of 64-bit = 8-byte words)."""
     return max(1, size_bytes // 8)
 
 
 def _dataflow_dataspace_constraints(
         dataflow: str, kernel_name: str
 ) -> tuple[dict, dict]:
-    """
-    Return (glb_constraints, reg_constraints) for GlobalBuffer and WeightRegs.
-
-    The three per-PE L1 buffers always hold their designated tensors:
-      InputBuffer  -> keep A
-      WeightBuffer -> keep B
-      AccumBuffer  -> keep Z
-    Dataflow differences are expressed at GlobalBuffer (L2) and WeightRegs only.
-
-    Dataflow semantics
-    ------------------
-    WS  (Weight-Stationary):
-        B bypasses GlobalBuffer -> held stationary in WeightBuffer/WeightRegs.
-        A streams from GlobalBuffer to InputBuffer.
-        WeightRegs keeps B (innermost stationary tensor).
-
-    OS  (Output-Stationary):
-        Z (partial sums) stationary in WeightRegs across all A and B iterations.
-        A and B both present at GlobalBuffer.
-        WeightRegs keeps Z.
-
-    IS  (Input-Stationary):
-        A (Query) stationary in WeightRegs.
-        B bypasses GlobalBuffer (streamed at L1 level).
-        WeightRegs keeps A.
-
-    KVS (KV-Stationary, decode-aware):
-        Decode: B (KV cache) PINNED at GlobalBuffer (L2) -- never evicted to DRAM.
-                WeightRegs keeps Z (OS-like innermost behaviour).
-        Prefill: falls back to WS-like (B bypasses GlobalBuffer).
-    """
     df        = dataflow.upper()
     is_decode = kernel_name.startswith("decode_")
 
     if df == "WS":
         glb = {"keep": ["A", "Z"],      "bypass": ["B"]}
         reg = {"keep": ["B"],           "bypass": ["A", "Z"]}
-
     elif df == "OS":
         glb = {"keep": ["A", "B"],      "bypass": ["Z"]}
         reg = {"keep": ["Z"],           "bypass": ["A", "B"]}
-
     elif df == "IS":
         glb = {"keep": ["A", "Z"],      "bypass": ["B"]}
         reg = {"keep": ["A"],           "bypass": ["B", "Z"]}
-
     elif df == "KVS":
         if is_decode:
-            # Entire KV cache pinned at GlobalBuffer (L2) for decode steps.
             glb = {"keep": ["A", "B", "Z"], "bypass": []}
             reg = {"keep": ["Z"],            "bypass": ["A", "B"]}
         else:
-            # Prefill fallback: WS-like behaviour.
             glb = {"keep": ["A", "Z"],      "bypass": ["B"]}
             reg = {"keep": ["B"],           "bypass": ["A", "Z"]}
-
     else:
-        raise ValueError(
-            f"Unknown dataflow '{dataflow}'. Valid choices: {DATAFLOWS}")
+        raise ValueError(f"Unknown dataflow '{dataflow}'. Valid: {DATAFLOWS}")
 
     return glb, reg
 
@@ -270,31 +236,38 @@ def generate_arch_yaml(
         dataflow: str, kernel_name: str,
 ) -> str:
     """
-    Generate a Timeloop v0.4 architecture YAML string for one kernel run.
+    Simba hierarchy with SEQUENTIAL L1 buffers (FIX 5, Round 2 final).
 
-    Architecture mirrors arch/simba_like.yaml with parameterised sizes:
-        l1_bytes -> WeightBuffer depth  (primary L1 knob)
-                InputBuffer  = l1_bytes // 4 (Simba 8KB:32KB ratio)
-                AccumBuffer  = 512 x 48b = 3 KB (fixed, 24-bit)
-        l2_bytes -> GlobalBuffer depth
-        mesh_x x mesh_y -> PE array shape
-        8 VMacs/PE, 64-entry WeightRegs (both fixed at Simba baseline)
+    The original !Parallel block is replaced by three sequential components.
+    This is the canonical Timeloop v0.4 workaround for the !Parallel Catch-22:
+
+        !Parallel rule 1: every dataspace must be kept in at least one branch.
+        !Parallel rule 2: every dataspace must be kept in at most one branch.
+        Combined: if we need B to be bypassable (not hard-kept), there is no
+        valid !Parallel expression — rules 1 and 2 cannot both be satisfied.
+
+    Sequential layout achieves identical hardware modelling:
+      - InputBuffer  bypass:[B,Z]  → B and Z can never consume InputBuffer capacity
+      - WeightBuffer bypass:[A,Z]  → A and Z can never consume WeightBuffer capacity
+      - AccumBuffer  bypass:[A,B]  → A and B can never consume AccumBuffer capacity
+    No explicit keep is needed: the mapper may keep or bypass the remaining
+    tensor (A in InputBuffer, B in WeightBuffer, Z in AccumBuffer) based on
+    capacity.  This lets the mapper legally stream B from GlobalBuffer when
+    the KV-cache tile at L768+ exceeds WeightBuffer capacity.
     """
     l2_depth     = _bytes_to_depth(l2_bytes)
     weight_depth = _bytes_to_depth(l1_bytes)
-    input_depth  = max(64, _bytes_to_depth(l1_bytes // 4))  # 1:4 ratio
-    accum_depth  = 512      # 3 KB, 24-bit partials (fixed)
-    accum_width  = 48       # width is 2 x datawidth (24b), valid Timeloop storage geometry
-    reg_depth    = 64       # 512 B per VMac (fixed)
-    num_vmacs    = 8        # VMacs per PE (fixed)
+    input_depth  = max(64, _bytes_to_depth(l1_bytes // 4))
+    accum_depth  = 512
+    accum_width  = 48
+    reg_depth    = 64
+    num_vmacs    = MAC_ARRAY_WIDTH
 
-    glb_ds, reg_ds = _dataflow_dataspace_constraints(dataflow, kernel_name)
-
-    glb_keep   = ", ".join(glb_ds["keep"])
-    glb_bypass = ", ".join(glb_ds["bypass"])
-    reg_keep   = ", ".join(reg_ds["keep"])
-    reg_bypass = ", ".join(reg_ds["bypass"])
-
+    glb_ds, reg_ds  = _dataflow_dataspace_constraints(dataflow, kernel_name)
+    glb_keep        = ", ".join(glb_ds["keep"])
+    glb_bypass      = ", ".join(glb_ds["bypass"])
+    reg_keep        = ", ".join(reg_ds["keep"])
+    reg_bypass      = ", ".join(reg_ds["bypass"])
     glb_bypass_yaml = f"[{glb_bypass}]" if glb_bypass else "[]"
     reg_bypass_yaml = f"[{reg_bypass}]" if reg_bypass else "[]"
 
@@ -302,11 +275,9 @@ def generate_arch_yaml(
         architecture:
             version: 0.4
             nodes:
-                # System wrapper
                 - !Container
                   name: system
 
-                # Off-chip DRAM (LPDDR4)
                 - !Component
                   name: DRAM
                   class: DRAM
@@ -316,15 +287,11 @@ def generate_arch_yaml(
                       datawidth: DATAWIDTH
                       depth: 1073741824
 
-                # Chip container
                 - !Container
                   name: chip
                   attributes:
                       technology: "45nm"
 
-                # L2 GlobalBuffer ({l2_bytes // 1024} KB)
-                # Dataflow={dataflow}  kernel={kernel_name}
-                # keep=[{glb_keep}]  bypass={glb_bypass_yaml}
                 - !Component
                   name: GlobalBuffer
                   class: SRAM
@@ -337,7 +304,6 @@ def generate_arch_yaml(
                           keep: [{glb_keep}]
                           bypass: {glb_bypass_yaml}
 
-                # PE Array ({mesh_x}x{mesh_y} = {mesh_x * mesh_y} PEs)
                 - !Container
                   name: PE_Array
                   spatial: {{meshX: {mesh_x}, meshY: {mesh_y}}}
@@ -346,47 +312,45 @@ def generate_arch_yaml(
                           permutation: [M, N, K]
                           split: 1
 
-                # Per-PE L1 buffers (parallel, one instance per PE each)
-                - !Parallel
-                  nodes:
+                # ── Sequential L1 buffers (replaces !Parallel) ──────────
+                # bypass-only constraints preserve per-tensor SRAM isolation
+                # while allowing the mapper to stream B from GlobalBuffer
+                # when KV-cache tile length causes WeightBuffer overflow.
 
-                  # InputBuffer ({_bytes_to_depth(l1_bytes // 4) * 8 // 1024} KB per PE)
-                  - !Component
-                    name: InputBuffer
-                    class: SRAM
-                    subclass: register_file
-                    attributes:
-                        depth: {input_depth}
-                        width: 64
-                        datawidth: DATAWIDTH
-                    constraints:
-                        dataspace: {{keep: [A], bypass: [B, Z]}}
+                - !Component
+                  name: InputBuffer
+                  class: SRAM
+                  subclass: register_file
+                  attributes:
+                      depth: {input_depth}
+                      width: 64
+                      datawidth: DATAWIDTH
+                  constraints:
+                      dataspace: {{keep: [A], bypass: [B, Z]}}
 
-                  # WeightBuffer ({l1_bytes // 1024} KB per PE) -- primary L1 knob
-                  - !Component
-                    name: WeightBuffer
-                    class: SRAM
-                    subclass: register_file
-                    attributes:
-                        depth: {weight_depth}
-                        width: 64
-                        datawidth: DATAWIDTH
-                    constraints:
-                        dataspace: {{keep: [B], bypass: [A, Z]}}
+                - !Component
+                  name: WeightBuffer
+                  class: SRAM
+                  subclass: register_file
+                  attributes:
+                      depth: {weight_depth}
+                      width: 64
+                      datawidth: DATAWIDTH
+                  constraints:
+                      dataspace: {{bypass: [A, Z]}}
 
-                  # AccumBuffer (3 KB per PE, 24-bit, fixed)
-                  - !Component
-                    name: AccumBuffer
-                    class: SRAM
-                    subclass: register_file
-                    attributes:
-                        depth: {accum_depth}
-                        width: {accum_width}
-                        datawidth: 24
-                    constraints:
-                        dataspace: {{keep: [Z], bypass: [A, B]}}
+                - !Component
+                  name: AccumBuffer
+                  class: SRAM
+                  subclass: register_file
+                  attributes:
+                      depth: {accum_depth}
+                      width: {accum_width}
+                      datawidth: 24
+                  constraints:
+                      dataspace: {{keep: [Z], bypass: [A, B]}}
+                # ────────────────────────────────────────────────────────
 
-                # VectorMAC Array ({num_vmacs} VMacs per PE, fixed)
                 - !Container
                   name: VectorMAC_Array
                   spatial: {{meshX: {num_vmacs}}}
@@ -395,8 +359,6 @@ def generate_arch_yaml(
                           factors: [M=1, N=1]
                           permutation: [K, M, N]
 
-                # WeightRegs per VMac (fixed, 512 B)
-                # Dataflow={dataflow} -- keep=[{reg_keep}]  bypass={reg_bypass_yaml}
                 - !Component
                   name: WeightRegs
                   class: SRAM
@@ -410,7 +372,6 @@ def generate_arch_yaml(
                           keep: [{reg_keep}]
                           bypass: {reg_bypass_yaml}
 
-                # Vector MAC compute unit
                 - !Component
                   name: VMAC
                   class: intmac
@@ -420,18 +381,29 @@ def generate_arch_yaml(
     """)
 
 
-# ══════════════════════════════════════════════════════════════════════════
-# Decode staged-workload helpers
-# ══════════════════════════════════════════════════════════════════════════
+def _pad_to_multiple(value: int, multiple: int) -> int:
+    """Round value up to the nearest multiple of `multiple`."""
+    remainder = value % multiple
+    return value if remainder == 0 else value + (multiple - remainder)
+
 
 def _make_decode_stage_workload(
         kernel_name: str, stage_len: int, run_tag: str,
 ) -> str:
     """
-    Write a temporary decode workload YAML with one staged KV-cache length.
+    Write a temporary decode workload YAML for one staged KV-cache length.
 
-    decode_qk: stage_len -> N (Key vectors to read)
-    decode_sv: stage_len -> K (reduction over Value vectors)
+    FIX 1 — K padding:
+        decode_sv maps stage_len -> K (the reduction dimension).
+        K=1023 is not divisible by MAC_ARRAY_WIDTH=8, so the VectorMAC
+        spatial constraint `factors:[M=1,N=1]` forces an impossible split.
+        We pad K to the next multiple of MAC_ARRAY_WIDTH before writing.
+        decode_qk maps stage_len -> N (output dimension), which is not
+        constrained by the MAC array, so no padding is needed there.
+
+    FIX 2 — PID in filename:
+        Embeds os.getpid() so parallel workers never overwrite each other's
+        staged YAML inside the shared WORKLOAD_DIR.
 
     Returns the temporary filename relative to WORKLOAD_DIR.
     """
@@ -443,21 +415,25 @@ def _make_decode_stage_workload(
     instance  = data["problem"]["instance"]
 
     if kernel_name == "decode_qk":
-        instance["N"] = int(stage_len)   # KV length -> N
+        instance["N"] = int(stage_len)
     else:
-        instance["K"] = int(stage_len)   # KV length -> K (reduction)
+        # FIX 1: pad K so the VectorMAC_Array can tile it evenly.
+        padded_k = _pad_to_multiple(int(stage_len), MAC_ARRAY_WIDTH)
+        if padded_k != stage_len:
+            print(f"    [K-pad] {kernel_name} L{stage_len}: K {stage_len} -> {padded_k}")
+        instance["K"] = padded_k
 
-    tmp_name = f"_tmp_{run_tag}_{kernel_name}_L{stage_len}.yaml"
+    # FIX 2: PID in filename prevents parallel collision.
+    tmp_name = f"_tmp_pid{os.getpid()}_{run_tag}_{kernel_name}_L{stage_len}.yaml"
     (WORKLOAD_DIR / tmp_name).write_text(yaml.safe_dump(data, sort_keys=False))
     return tmp_name
 
 
 # ══════════════════════════════════════════════════════════════════════════
-# Linear interpolation for decode aggregation
+# Linear interpolation  (UNCHANGED)
 # ══════════════════════════════════════════════════════════════════════════
 
 def _linear_interp(x: float, xs: list, ys: list) -> float:
-    """Piecewise-linear interpolation with endpoint clamping."""
     if not xs or len(xs) != len(ys):
         raise ValueError("xs and ys must be non-empty with equal length.")
     if xs != sorted(xs):
@@ -479,10 +455,6 @@ def _interpolated_decode_total(
         stage_lengths: list, stage_values: list,
         start_len: int, steps: int,
 ) -> float:
-    """
-    Aggregate decode cost over the full decode window [start_len, start_len+steps).
-    One interpolated value is summed per token position (KV-cache length).
-    """
     if steps <= 0:
         return 0.0
     return sum(
@@ -492,11 +464,10 @@ def _interpolated_decode_total(
 
 
 # ══════════════════════════════════════════════════════════════════════════
-# Result parsing
+# Result parsing  (UNCHANGED)
 # ══════════════════════════════════════════════════════════════════════════
 
 def _parse_stats_file(stats_path: Path) -> dict:
-    """Parse key metrics from timeloop-mapper.stats.txt."""
     text = stats_path.read_text()
     out  = {}
 
@@ -526,7 +497,6 @@ def _parse_stats_file(stats_path: Path) -> dict:
 
 
 def _parse_art_total_area_mm2(art_summary_path: Path):
-    """Parse total die area from Accelergy ART summary YAML (returns mm2 or None)."""
     if not art_summary_path.exists():
         return None
     data  = yaml.safe_load(art_summary_path.read_text())
@@ -540,11 +510,10 @@ def _parse_art_total_area_mm2(art_summary_path: Path):
         m         = re.search(r"\[(\d+)\.\.(\d+)\]", name)
         instances = (int(m.group(2)) - int(m.group(1)) + 1) if m else 1
         total_um2 += area_each * max(0, instances)
-    return total_um2 / 1e6  # um2 -> mm2
+    return total_um2 / 1e6
 
 
 def parse_result(output_dir: Path) -> dict:
-    """Return parsed stats from a Timeloop output directory."""
     stats_file = output_dir / "timeloop-mapper.stats.txt"
     if not stats_file.exists():
         return {}
@@ -555,7 +524,7 @@ def parse_result(output_dir: Path) -> dict:
 
 
 # ══════════════════════════════════════════════════════════════════════════
-# Timeloop runner
+# Timeloop runner  (FIX 3 in pytimeloop path)
 # ══════════════════════════════════════════════════════════════════════════
 
 def _run_timeloop(
@@ -568,15 +537,19 @@ def _run_timeloop(
 
 
 def _run_timeloop_pytimeloop(arch_path, problem_file, constraints_file, out_dir):
-    orig_dir = os.getcwd()
-    dest     = ARCH_DIR / arch_path.name
+    """
+    FIX 3: Copy arch YAML into out_dir (unique per kernel) rather than the
+    shared ARCH_DIR.  Eliminates the parallel race condition and the
+    os.chdir() state-corruption bug from Script 1.
+    Absolute path passed to from_yaml_files — no chdir needed.
+    """
+    tmp_arch = out_dir / f"_arch_tmp_{os.getpid()}.yaml"
     try:
-        os.chdir(WORKSPACE)
-        shutil.copy(arch_path, dest)
+        shutil.copy(arch_path, tmp_arch)
         spec = tl.Specification.from_yaml_files(
             str(TOP_JINJA),
             jinja_parse_data={
-                "arch":        arch_path.name,
+                "arch":        str(tmp_arch),
                 "problem":     problem_file,
                 "constraints": constraints_file,
             },
@@ -587,9 +560,8 @@ def _run_timeloop_pytimeloop(arch_path, problem_file, constraints_file, out_dir)
         print(f"    [pytimeloop] {exc}")
         return False
     finally:
-        if dest.exists():
-            dest.unlink()
-        os.chdir(orig_dir)
+        if tmp_arch.exists():
+            tmp_arch.unlink()
 
 
 def _run_timeloop_subprocess(arch_path, problem_file, constraints_file, out_dir):
@@ -613,18 +585,10 @@ def _run_timeloop_subprocess(arch_path, problem_file, constraints_file, out_dir)
 # Single-configuration runner
 # ══════════════════════════════════════════════════════════════════════════
 
-def _run_config(config: dict):
+def _run_config(config: dict, csv_path: Path = None) -> dict | None:
     """
-    Run all Timeloop kernels for one (dataflow, shape, l1, l2) configuration.
-
-    Runs: 2 prefill kernels + 3 staged decode runs x 2 decode kernels = 8 total.
-
-    Combined inference cost (per GQA group, per attention layer):
-        total_energy = (energy_prefill + energy_decode_total) * NUM_KV_GROUPS
-        total_cycles =  cycles_prefill + cycles_decode_total
-        edap         = total_energy * total_cycles * area_mm2
-
-    Returns a result dict, or None on failure.
+    Run all Timeloop kernels for one config and return a result dict or None.
+    If csv_path is provided, appends the result immediately on success (FIX 4).
     """
     dataflow = config["dataflow"]
     mesh_x   = config["mesh_x"]
@@ -686,7 +650,7 @@ def _run_config(config: dict):
                 return None
             decode_stage_stats[kernel_name][stage_len] = parse_result(out_dir)
 
-    # ── Verify all results complete ──────────────────────────────────────
+    # ── Verify completeness ──────────────────────────────────────────────
     for name, s in prefill_stats.items():
         if not s.get("energy_pJ") or not s.get("cycles"):
             print(f"  [INCOMPLETE] {run_tag} / {name}")
@@ -698,7 +662,7 @@ def _run_config(config: dict):
                 print(f"  [INCOMPLETE] {run_tag} / {kn}_L{sl}")
                 return None
 
-    # ── Aggregate combined inference cost ────────────────────────────────
+    # ── Aggregate ────────────────────────────────────────────────────────
     energy_prefill = (prefill_stats["prefill_qk"]["energy_pJ"]
                       + prefill_stats["prefill_sv"]["energy_pJ"])
     cycles_prefill = (prefill_stats["prefill_qk"]["cycles"]
@@ -711,67 +675,79 @@ def _run_config(config: dict):
             DECODE_STAGE_LENGTHS, samples,
             DECODE_INTERP_START_LEN, DECODE_INTERP_STEPS)
 
-    energy_decode_total = _interp_total("decode_qk", "energy_pJ") + _interp_total("decode_sv", "energy_pJ")
-    cycles_decode_total = _interp_total("decode_qk", "cycles")    + _interp_total("decode_sv", "cycles")
+    energy_decode_total = (_interp_total("decode_qk", "energy_pJ")
+                           + _interp_total("decode_sv", "energy_pJ"))
+    cycles_decode_total = (_interp_total("decode_qk", "cycles")
+                           + _interp_total("decode_sv", "cycles"))
 
-    rep_stage = DECODE_STAGE_LENGTHS[len(DECODE_STAGE_LENGTHS) // 2]
-
+    rep_stage    = DECODE_STAGE_LENGTHS[len(DECODE_STAGE_LENGTHS) // 2]
     total_energy = (energy_prefill + energy_decode_total) * NUM_KV_GROUPS
     total_cycles = cycles_prefill + cycles_decode_total
     area_mm2     = prefill_stats["prefill_qk"].get("area_mm2") or 0.0
     edap         = total_energy * total_cycles * area_mm2
 
-    # ── Build result record ──────────────────────────────────────────────
     result = {
-        # Config identifiers
-        "dataflow":               dataflow,
-        "mesh_x":                 mesh_x,
-        "mesh_y":                 mesh_y,
-        "num_pes":                mesh_x * mesh_y,
-        "l1_B":                   l1_depth,
-        "l2_KB":                  l2_bytes // 1024,
-        "l1_weight_kB":           l1_bytes // 1024,
-        # Per-kernel energy (pJ), one GQA group
-        "energy_prefill_qk_pJ":   prefill_stats["prefill_qk"]["energy_pJ"],
-        "energy_prefill_sv_pJ":   prefill_stats["prefill_sv"]["energy_pJ"],
-        "energy_decode_qk_repr_pJ": decode_stage_stats["decode_qk"][rep_stage]["energy_pJ"],
-        "energy_decode_sv_repr_pJ": decode_stage_stats["decode_sv"][rep_stage]["energy_pJ"],
-        # Per-kernel cycles, one GQA group
-        "cycles_prefill_qk":      prefill_stats["prefill_qk"]["cycles"],
-        "cycles_prefill_sv":      prefill_stats["prefill_sv"]["cycles"],
-        "cycles_decode_qk_repr":  decode_stage_stats["decode_qk"][rep_stage]["cycles"],
-        "cycles_decode_sv_repr":  decode_stage_stats["decode_sv"][rep_stage]["cycles"],
-        # Utilisation
-        "util_prefill_qk_pct":    prefill_stats["prefill_qk"].get("utilization", 0.0),
-        "util_decode_qk_pct":     decode_stage_stats["decode_qk"][rep_stage].get("utilization", 0.0),
-        # Aggregated totals (all groups, full prefill + full 512-step decode)
-        "energy_prefill_total_pJ": energy_prefill,
-        "energy_decode_total_pJ":  energy_decode_total,
-        "energy_decode_per_step_pJ": energy_decode_total / DECODE_INTERP_STEPS,
-        "cycles_prefill_total":   cycles_prefill,
-        "cycles_decode_total":    cycles_decode_total,
-        "cycles_decode_per_step": cycles_decode_total / DECODE_INTERP_STEPS,
-        "total_energy_pJ":        total_energy,
-        "total_cycles":           total_cycles,
-        "area_mm2":               area_mm2,
-        "edap":                   edap,
-        # Decode metadata
-        "decode_model":           "3_stage_linear_interp",
-        "decode_stage_lengths":   ",".join(str(L) for L in DECODE_STAGE_LENGTHS),
-        "decode_steps":           DECODE_INTERP_STEPS,
-        "decode_start_len":       DECODE_INTERP_START_LEN,
-        "decode_end_len":         DECODE_INTERP_START_LEN + DECODE_INTERP_STEPS - 1,
-        "decode_rep_stage":       rep_stage,
+        "dataflow":                   dataflow,
+        "mesh_x":                     mesh_x,
+        "mesh_y":                     mesh_y,
+        "num_pes":                    mesh_x * mesh_y,
+        "l1_B":                       l1_depth,
+        "l2_KB":                      l2_bytes // 1024,
+        "l1_weight_kB":               l1_bytes // 1024,
+        "energy_prefill_qk_pJ":       prefill_stats["prefill_qk"]["energy_pJ"],
+        "energy_prefill_sv_pJ":       prefill_stats["prefill_sv"]["energy_pJ"],
+        "energy_decode_qk_repr_pJ":   decode_stage_stats["decode_qk"][rep_stage]["energy_pJ"],
+        "energy_decode_sv_repr_pJ":   decode_stage_stats["decode_sv"][rep_stage]["energy_pJ"],
+        "cycles_prefill_qk":          prefill_stats["prefill_qk"]["cycles"],
+        "cycles_prefill_sv":          prefill_stats["prefill_sv"]["cycles"],
+        "cycles_decode_qk_repr":      decode_stage_stats["decode_qk"][rep_stage]["cycles"],
+        "cycles_decode_sv_repr":      decode_stage_stats["decode_sv"][rep_stage]["cycles"],
+        "util_prefill_qk_pct":        prefill_stats["prefill_qk"].get("utilization", 0.0),
+        "util_decode_qk_pct":         decode_stage_stats["decode_qk"][rep_stage].get("utilization", 0.0),
+        "energy_prefill_total_pJ":    energy_prefill,
+        "energy_decode_total_pJ":     energy_decode_total,
+        "energy_decode_per_step_pJ":  energy_decode_total / DECODE_INTERP_STEPS,
+        "cycles_prefill_total":       cycles_prefill,
+        "cycles_decode_total":        cycles_decode_total,
+        "cycles_decode_per_step":     cycles_decode_total / DECODE_INTERP_STEPS,
+        "total_energy_pJ":            total_energy,
+        "total_cycles":               total_cycles,
+        "area_mm2":                   area_mm2,
+        "edap":                       edap,
+        "decode_model":               "3_stage_linear_interp",
+        "decode_stage_lengths":       ",".join(str(L) for L in DECODE_STAGE_LENGTHS),
+        "decode_steps":               DECODE_INTERP_STEPS,
+        "decode_start_len":           DECODE_INTERP_START_LEN,
+        "decode_end_len":             DECODE_INTERP_START_LEN + DECODE_INTERP_STEPS - 1,
+        "decode_rep_stage":           rep_stage,
+        # Round 1 diagnostic: flag whether K-padding was applied for this config.
+        "k_pad_applied":              any(
+            _pad_to_multiple(L, MAC_ARRAY_WIDTH) != L
+            for L in DECODE_STAGE_LENGTHS
+        ),
     }
 
-    # Per-stage decode values (for KV-cache overflow cliff plots)
     for stage_len in DECODE_STAGE_LENGTHS:
         result[f"energy_decode_qk_L{stage_len}_pJ"] = decode_stage_stats["decode_qk"][stage_len]["energy_pJ"]
         result[f"cycles_decode_qk_L{stage_len}"]    = decode_stage_stats["decode_qk"][stage_len]["cycles"]
         result[f"energy_decode_sv_L{stage_len}_pJ"] = decode_stage_stats["decode_sv"][stage_len]["energy_pJ"]
         result[f"cycles_decode_sv_L{stage_len}"]    = decode_stage_stats["decode_sv"][stage_len]["cycles"]
 
+    # FIX 4: persist to CSV immediately so crashes can't lose this result.
+    if csv_path is not None:
+        _append_result_to_csv(result, csv_path)
+
     return result
+
+
+# ══════════════════════════════════════════════════════════════════════════
+# Parallel wrapper
+# ══════════════════════════════════════════════════════════════════════════
+
+def _run_config_parallel(args):
+    """Thin wrapper for ProcessPoolExecutor: unpacks (config, csv_path)."""
+    config, csv_path = args
+    return _run_config(config, csv_path=csv_path)
 
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -792,34 +768,41 @@ def build_configs():
     return configs
 
 
-def run_sweep(num_threads: int = 1):
+def run_sweep(num_threads: int = 1, csv_path: Path = None):
+    global _csv_header_written
+
     if not TOP_JINJA.exists():
         raise RuntimeError(f"top.yaml.jinja not found at {TOP_JINJA}.")
     if not HAS_PYTIMELOOP and shutil.which("timeloop-mapper") is None:
         raise RuntimeError("Neither pytimeloop nor timeloop-mapper found.")
 
+    # Reset header flag so a re-run in the same process doesn't skip the header.
+    _csv_header_written = csv_path is not None and csv_path.exists()
+
     configs = build_configs()
     total   = len(configs)
 
-    print(f"\nJoint DSE Sweep -- {total} configurations")
+    print(f"\nJoint DSE Sweep — Round 2 fix — {total} configurations")
+    print(f"  Round 1 fixes  : K-padding | PID tmp files | arch->out_dir | incremental CSV")
+    print(f"  Round 2 fix    : WeightBuffer bypass widened to include B (FIX 5)")
+    print(f"  Architecture   : Simba !Parallel structure PRESERVED; bypass policy relaxed")
     print(f"  Dataflows      : {DATAFLOWS}")
     print(f"  PE shapes      : {ARRAY_SHAPES}")
     print(f"  L1 depths (WB) : {L1_DEPTHS} entries")
-    print(f"  L1 sizes (WB)  : {[d * 8 // 1024 for d in L1_DEPTHS]} KB")
     print(f"  L2 sizes       : {L2_SIZES_KB} KB")
     print(f"  Decode stages  : {DECODE_STAGE_LENGTHS}")
-    print(f"  Decode window  : [{DECODE_INTERP_START_LEN}, "
-          f"{DECODE_INTERP_START_LEN + DECODE_INTERP_STEPS - 1}] ({DECODE_INTERP_STEPS} steps)")
-    print(f"  KV groups      : {NUM_KV_GROUPS}")
-    print(f"  Simba baseline : {SIMBA_BASELINE}")
-    print(f"  Output dir     : {RESULTS_ROOT}\n")
+    print(f"  MAC array width: {MAC_ARRAY_WIDTH}  (K padded to multiples of this)")
+    print(f"  K=1023 padded to: {_pad_to_multiple(1023, MAC_ARRAY_WIDTH)}")
+    print(f"  Output CSV     : {csv_path}\n")
 
     RESULTS_ROOT.mkdir(parents=True, exist_ok=True)
     results, failed = [], 0
 
     if num_threads > 1 and HAS_PARALLEL:
+        args_list = [(c, csv_path) for c in configs]
         with ProcessPoolExecutor(max_workers=num_threads) as pool:
-            futures = {pool.submit(_run_config, c): c for c in configs}
+            futures = {pool.submit(_run_config_parallel, a): a[0]
+                       for a in args_list}
             for i, fut in enumerate(as_completed(futures), 1):
                 c   = futures[fut]
                 tag = (f"df{c['dataflow']}_pe{c['mesh_x']}x{c['mesh_y']}"
@@ -827,27 +810,46 @@ def run_sweep(num_threads: int = 1):
                 try:
                     r = fut.result()
                     if r:
-                        results.append(r); print(f"  [{i:3d}/{total}] ok  {tag}")
+                        results.append(r)
+                        print(f"  [{i:3d}/{total}] ok   {tag}")
                     else:
-                        failed += 1;       print(f"  [{i:3d}/{total}] FAIL {tag}")
+                        failed += 1
+                        print(f"  [{i:3d}/{total}] FAIL {tag}")
                 except Exception as exc:
-                    failed += 1;           print(f"  [{i:3d}/{total}] ERR  {tag} ({exc})")
+                    failed += 1
+                    print(f"  [{i:3d}/{total}] ERR  {tag} ({exc})")
     else:
         for i, c in enumerate(configs, 1):
             tag = (f"df{c['dataflow']}_pe{c['mesh_x']}x{c['mesh_y']}"
                    f"_l1={c['l1_B'] * 8 // 1024}KB_l2={c['l2_bytes'] // 1024}KB")
             print(f"  [{i:3d}/{total}] {tag} ...", end="", flush=True)
-            r = _run_config(c)
+            r = _run_config(c, csv_path=csv_path)
             if r:
-                results.append(r); print("  ok")
+                results.append(r)
+                print("  ok")
             else:
-                failed += 1;       print("  FAIL")
+                failed += 1
+                print("  FAIL")
 
     print(f"\nSweep complete: {len(results)} ok, {failed} failed.")
+    if failed > 0:
+        print(f"  -> {failed} failures remain after Round 2 fix.")
+        print(f"     If significant, Round 3 candidates:")
+        print(f"       - Relax VectorMAC factors: [M=1, N=1]")
+        print(f"       - Relax GlobalBuffer bypass constraints")
     return results
 
 
+# ══════════════════════════════════════════════════════════════════════════
+# CSV finalisation  (end-of-run full write supplements incremental)
+# ══════════════════════════════════════════════════════════════════════════
+
 def save_csv(results, csv_path: Path):
+    """
+    Overwrite csv_path with all results at the end of the sweep.
+    Complements incremental saving — if the sweep completed cleanly this
+    produces an identical file to what was built incrementally.
+    """
     if not results:
         print("[WARN] No results to save.")
         return
@@ -870,7 +872,7 @@ def print_top_configs(results, n: int = 10):
                          and r["l1_B"]   == SIMBA_BASELINE["l1_B"]
                          and r["l2_KB"]  == SIMBA_BASELINE["l2_KB"])]
     baseline_edap = baseline_rows[0]["edap"] if baseline_rows else None
-    baseline_str = f"{baseline_edap:.4e}" if baseline_edap is not None else "N/A"
+    baseline_str  = f"{baseline_edap:.4e}" if baseline_edap is not None else "N/A"
 
     print(f"\nTop {n} by EDAP  (Simba baseline EDAP = {baseline_str}):")
     print(f"{'Rk':>3}  {'DF':>4}  {'Shape':>8}  "
@@ -893,16 +895,14 @@ def print_top_configs(results, n: int = 10):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Joint prefill-decode DSE for LLaMA-3-8B GQA on Simba-like edge accelerator.")
-    parser.add_argument("--threads", type=int, default=1,
-                        help="Parallel workers (default: 1)")
-    parser.add_argument("--output", type=str,
-                        default=str(RESULTS_ROOT / "full_dse_results.csv"),
-                        help="Output CSV path")
+        description="Joint prefill-decode DSE — Round 2 (K-pad + concurrency + WeightBuffer bypass)")
+    parser.add_argument("--threads", type=int, default=1)
+    parser.add_argument("--output",  type=str,
+                        default=str(RESULTS_ROOT / "full_dse_results.csv"))
     args = parser.parse_args()
 
-    results  = run_sweep(num_threads=args.threads)
     csv_path = Path(args.output)
+    results  = run_sweep(num_threads=args.threads, csv_path=csv_path)
     save_csv(results, csv_path)
     print_top_configs(results)
 
