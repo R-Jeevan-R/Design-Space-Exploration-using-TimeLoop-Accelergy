@@ -30,3 +30,22 @@ workspace/results/**/timeloop-mapper.stats.txt
 !workspace/results/dse_sweep/full_dse_results.csv
 !workspace/results/*.png
 !workspace/results/.gitkeep
+# Sweep logs
+*.log
+workspace/.bash_history
+
+# Timeloop temp workload files
+workspace/workloads/_tmp_pid*
+
+# Python cache
+**/__pycache__/
+*.pyc
+
+# Large Timeloop output subdirs (keep only summary CSVs)
+workspace/results/dse_llama3-8b/df*/
+workspace/results/dse_sweep*/
+workspace/results/pad_sweep/
+workspace/results/baseline/
+workspace/results/dse_llama3-8b/plots*/
+# Keep baseline_llama3-8b (small, 3MB)
+!workspace/results/baseline_llama3-8b/

@@ -1,0 +1,36 @@
+# FFN Down Projection — LLaMA-3-8B  (SwiGLU)
+# Used for BOTH prefill (M=512) and decode (M mutated to 1 at runtime).
+#
+# Transposed dimensions vs gate/up: K=14336, N=4096.
+# The large K=14336 makes this DRAM-bandwidth-bound during decode.
+#
+# Operation:  (gate ⊙ up) (M, K) × W_down (K, N) → O (M, N)
+#   M = seq_len / 1  (512 for prefill; mutated to 1 for decode)
+#   N = hidden_dim       = 4096
+#   K = intermediate_dim = 14336
+#
+# LLaMA-3-8B specs:  hidden_size=4096, intermediate_size=14336
+
+problem:
+  version: 0.4
+  shape:
+    name: "FFN_Down_LLaMA3"
+    dimensions: [M, N, K]
+    data_spaces:
+      - name: A          # Gated activation  (gate ⊙ up)[M][K]
+        projection:
+          - [[M]]
+          - [[K]]
+      - name: B          # Weight matrix  W_down[K][N]
+        projection:
+          - [[K]]
+          - [[N]]
+      - name: Z          # Output  O[M][N]
+        projection:
+          - [[M]]
+          - [[N]]
+        read_write: True
+  instance:
+    M: 512     # prefill sequence length (mutated to 1 for decode)
+    N: 4096    # output hidden dimension
+    K: 14336   # FFN intermediate dimension (reduction)

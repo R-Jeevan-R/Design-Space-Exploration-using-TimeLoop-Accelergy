@@ -1,0 +1,33 @@
+# Decode Phase – Q×Kᵀ GEMM  (base workload; N staged at runtime)
+# Phi-3.5-Mini, one KV group (MHA: num_kv_groups=1)
+#
+# Operation:  q (M=1, K) × Kᵀ (K, N) → scores (1, N)
+#   M = 1              (single new query token per decode step)
+#   N = kv_cache_len   (grows during decode; staged sweep at 512, 768, 1023)
+#   K = head_dim = 96  (3072 hidden / 32 heads)
+#
+# N is mutated at runtime by _make_attn_decode_stage_workload().
+
+problem:
+  version: 0.4
+  shape:
+    name: "MHA_Decode_QK_Phi35Mini"
+    dimensions: [M, N, K]
+    data_spaces:
+      - name: A          # Query  q[1][K]
+        projection:
+          - [[M]]
+          - [[K]]
+      - name: B          # Cached keys  K[K][N]
+        projection:
+          - [[K]]
+          - [[N]]
+      - name: Z          # Attention scores  s[1][N]
+        projection:
+          - [[M]]
+          - [[N]]
+        read_write: True
+  instance:
+    M: 1     # decode: single query token
+    N: 512   # base KV cache length (staged to 512, 768, 1023)
+    K: 96    # head dimension

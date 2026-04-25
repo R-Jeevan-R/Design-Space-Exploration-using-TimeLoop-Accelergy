@@ -1,0 +1,34 @@
+# Decode Phase – Scores×V GEMM  (base workload; K staged + padded at runtime)
+# Phi-3.5-Mini, one KV group (MHA: num_kv_groups=1)
+#
+# Operation:  s (M=1, K) × V (K, N) → out (1, N)
+#   M = 1              (single query token)
+#   N = head_dim = 96  (3072 hidden / 32 heads)
+#   K = kv_cache_len   (grows during decode; staged at 512, 768, 1023)
+#
+# K is mutated (and padded to a multiple of MAC_ARRAY_WIDTH=8) at runtime
+# by _make_attn_decode_stage_workload() to satisfy VectorMAC spatial tiling.
+
+problem:
+  version: 0.4
+  shape:
+    name: "MHA_Decode_SV_Phi35Mini"
+    dimensions: [M, N, K]
+    data_spaces:
+      - name: A          # Attention scores  s[1][K]
+        projection:
+          - [[M]]
+          - [[K]]
+      - name: B          # Cached values  V[K][N]
+        projection:
+          - [[K]]
+          - [[N]]
+      - name: Z          # Output  out[1][N]
+        projection:
+          - [[M]]
+          - [[N]]
+        read_write: True
+  instance:
+    M: 1     # decode: single query token
+    N: 96    # head dimension
+    K: 512   # base KV cache length (staged to 512, 768, 1023; K-padded to next ×8)

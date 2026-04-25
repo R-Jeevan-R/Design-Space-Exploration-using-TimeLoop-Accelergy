@@ -1,0 +1,36 @@
+# FFN Gate / Up Projection — LLaMA-3-8B  (SwiGLU)
+# Used for BOTH prefill (M=512) and decode (M mutated to 1 at runtime).
+#
+# Gate and up projections share identical dimensions, so this single YAML
+# is run once and multiplied by ffn_gate_up_count=2 for energy and cycles.
+#
+# Operation:  X (M, K) × W_gate (K, N) → Y (M, N)
+#   M = seq_len / 1  (512 for prefill; mutated to 1 for decode)
+#   N = intermediate_dim = 14336
+#   K = hidden_dim       = 4096
+#
+# LLaMA-3-8B specs:  hidden_size=4096, intermediate_size=14336
+
+problem:
+  version: 0.4
+  shape:
+    name: "FFN_GateUp_LLaMA3"
+    dimensions: [M, N, K]
+    data_spaces:
+      - name: A          # Input activations  X[M][K]
+        projection:
+          - [[M]]
+          - [[K]]
+      - name: B          # Weight matrix  W[K][N]
+        projection:
+          - [[K]]
+          - [[N]]
+      - name: Z          # Output activations  Y[M][N]
+        projection:
+          - [[M]]
+          - [[N]]
+        read_write: True
+  instance:
+    M: 512     # prefill sequence length (mutated to 1 for decode)
+    N: 14336   # FFN intermediate dimension
+    K: 4096    # input hidden dimension

@@ -1,0 +1,33 @@
+# Prefill Phase – Q×Kᵀ GEMM
+# Phi-3.5-Mini, one KV group (MHA: num_kv_heads=32, num_q_heads=32 → num_kv_groups=1)
+#
+# Operation:  Q (M, K) × Kᵀ (K, N) → Scores (M, N)
+#   M = seq_len    = 512   (all prefill tokens processed together)
+#   N = kv_seq_len = 512   (sequence of keys)
+#   K = head_dim   = 96    (3072 hidden / 32 heads)
+#
+# Scale energy by num_kv_groups=1 for full-layer cost (same as raw output).
+
+problem:
+  version: 0.4
+  shape:
+    name: "MHA_Prefill_QK_Phi35Mini"
+    dimensions: [M, N, K]
+    data_spaces:
+      - name: A          # Query matrix  Q[M][K]
+        projection:
+          - [[M]]
+          - [[K]]
+      - name: B          # Key matrix  K[K][N]
+        projection:
+          - [[K]]
+          - [[N]]
+      - name: Z          # Attention scores  S[M][N]
+        projection:
+          - [[M]]
+          - [[N]]
+        read_write: True
+  instance:
+    M: 512   # prefill sequence length (Q tokens)
+    N: 512   # KV sequence length
+    K: 96    # head dimension (3072 / 32)

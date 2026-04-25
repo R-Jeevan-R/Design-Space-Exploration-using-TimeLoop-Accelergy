@@ -1,0 +1,33 @@
+# FFN Down Projection — Phi-3.5-Mini  (SwiGLU)
+# Used for BOTH prefill (M=512) and decode (M mutated to 1 at runtime).
+#
+# Operation:  (gate ⊙ up) (M, K) × W_down (K, N) → O (M, N)
+#   M = seq_len / 1  (512 for prefill; mutated to 1 for decode)
+#   N = hidden_size       = 3072
+#   K = intermediate_size = 8192
+#
+# Phi-3.5-Mini specs:  hidden_size=3072, intermediate_size=8192
+
+problem:
+  version: 0.4
+  shape:
+    name: "FFN_Down_Phi35Mini"
+    dimensions: [M, N, K]
+    data_spaces:
+      - name: A          # Gated activation  (gate ⊙ up)[M][K]
+        projection:
+          - [[M]]
+          - [[K]]
+      - name: B          # Weight matrix  W_down[K][N]
+        projection:
+          - [[K]]
+          - [[N]]
+      - name: Z          # Output  O[M][N]
+        projection:
+          - [[M]]
+          - [[N]]
+        read_write: True
+  instance:
+    M: 512   # prefill sequence length (mutated to 1 for decode)
+    N: 3072  # output hidden dimension
+    K: 8192  # FFN intermediate dimension (reduction)
